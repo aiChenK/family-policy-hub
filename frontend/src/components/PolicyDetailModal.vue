@@ -163,13 +163,13 @@
                   <span class="text-[10px] text-slate-400">{{ formatSize(att.size) }} · {{ att.uploadedAt || '已归档' }}</span>
                 </div>
               </div>
-              <a
-                :href="getAttachmentUrl(att.url)"
-                target="_blank"
-                class="px-2.5 py-1 bg-white hover:bg-sky-50 text-sky-700 rounded-lg border border-slate-200 text-xs font-semibold shrink-0 ml-2 transition"
+              <button
+                type="button"
+                @click="openAttachmentPreview(att, policy.attachments)"
+                class="px-2.5 py-1 bg-white hover:bg-sky-50 text-sky-700 rounded-lg border border-slate-200 text-xs font-semibold shrink-0 ml-2 transition cursor-pointer"
               >
                 <i class="fa-regular fa-eye mr-1"></i>在线查看
-              </a>
+              </button>
 
             </div>
           </div>
@@ -212,7 +212,7 @@
 <script setup>
 import { ref } from 'vue';
 import { formatMoney, getTypeBadgeClass, getCompanyPhone } from '../utils/helpers.js';
-import { getAttachmentUrl } from '../api/index.js';
+import { openAttachmentPreview } from '../composables/useAttachmentPreview.js';
 
 defineProps({
   policy: {

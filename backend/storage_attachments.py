@@ -139,6 +139,13 @@ def get_attachment_path(category: str, filename: str) -> str:
     return ""
 
 
+def resolve_download_filename(file_path: str, requested_name: str = "") -> str:
+    """安全解析下载文件名，去除路径分隔符及控制字符防止 Header 注入"""
+    candidate = os.path.basename(unquote(str(requested_name or "")).replace("\\", "/").strip())
+    candidate = re.sub(r'[\r\n"/\\;]+', '_', candidate).strip()
+    return candidate or os.path.basename(file_path)
+
+
 def delete_attachment_file(category: str, filename: str) -> bool:
     """安全删除附件物理文件，并自动清理空子目录"""
     file_path = get_attachment_path(category, filename)

@@ -382,13 +382,30 @@ export const AppApi = {
 };
 
 /**
- * 辅助获取带凭证参数的附件静态链接，以便在 <a> 标签新窗口打开或 <img> 中直接展示
+ * 辅助获取带凭证参数的附件静态链接，以便在预览或 <img> 中展示
  */
-export function getAttachmentUrl(url) {
+export function getAttachmentUrl(url, options = {}) {
   if (!url) return '';
   const safeUrl = encodeURI(url);
+  const params = [];
   const token = AppApi.getToken();
-  if (!token) return safeUrl;
+  if (token) {
+    params.push(`token=${encodeURIComponent(token)}`);
+  }
+  if (options.download) {
+    params.push('download=1');
+    if (options.name) {
+      params.push(`name=${encodeURIComponent(options.name)}`);
+    }
+  }
+  if (params.length === 0) return safeUrl;
   const separator = safeUrl.includes('?') ? '&' : '?';
-  return `${safeUrl}${separator}token=${encodeURIComponent(token)}`;
+  return `${safeUrl}${separator}${params.join('&')}`;
+}
+
+/**
+ * 获取强制触发浏览器下载的附件链接（携带原始文件名）
+ */
+export function getAttachmentDownloadUrl(url, name = '') {
+  return getAttachmentUrl(url, { download: true, name });
 }

@@ -286,17 +286,17 @@
               <i class="fa-solid fa-paperclip text-slate-400 text-[10px]"></i>
               <span>保单凭证 ({{ rec.attachments.length }})：</span>
             </span>
-            <a
+            <button
               v-for="(att, aIdx) in rec.attachments"
               :key="aIdx"
-              :href="getAttachmentUrl(att.url)"
-              target="_blank"
-              class="inline-flex items-center space-x-1 px-2.5 py-1 bg-slate-50 hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200 rounded-lg text-[11px] transition shadow-2xs"
+              type="button"
+              @click="openAttachmentPreview(att, rec.attachments)"
+              class="inline-flex items-center space-x-1 px-2.5 py-1 bg-slate-50 hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200 rounded-lg text-[11px] transition shadow-2xs cursor-pointer"
             >
-              <i class="fa-regular" :class="att.name?.endsWith('.pdf') ? 'fa-file-pdf text-rose-500' : 'fa-file-image text-sky-500'"></i>
+              <i class="fa-regular" :class="att.name?.toLowerCase().endsWith('.pdf') ? 'fa-file-pdf text-rose-500' : 'fa-file-image text-sky-500'"></i>
               <span class="truncate max-w-[160px]">{{ att.name }}</span>
-              <i class="fa-solid fa-arrow-up-right-from-square text-[9px] text-slate-400"></i>
-            </a>
+              <i class="fa-regular fa-eye text-[10px] text-slate-400"></i>
+            </button>
           </div>
 
           <!-- 备忘说明 (如有) -->
@@ -329,7 +329,7 @@
 import { computed } from 'vue';
 import { formatMoney, getTodayStr, getCompanyPhone } from '../../utils/helpers.js';
 import { extractVehicleInsuranceRecords } from '../../utils/payment-schedule.js';
-import { getAttachmentUrl } from '../../api/index.js';
+import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 const props = defineProps({
   show: { type: Boolean, default: false },

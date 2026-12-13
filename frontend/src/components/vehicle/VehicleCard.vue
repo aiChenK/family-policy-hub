@@ -78,18 +78,18 @@
 
             <!-- 车辆行驶证快捷查看 -->
             <template v-if="veh.attachments && veh.attachments.length > 0">
-              <a
+              <button
                 v-for="(att, idx) in veh.attachments"
                 :key="idx"
-                :href="getAttachmentUrl(att.url)"
-                target="_blank"
+                type="button"
+                @click.stop="openAttachmentPreview(att, veh.attachments)"
                 class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-medium text-[10px] border border-sky-200/80 shadow-2xs transition cursor-pointer shrink-0"
                 :title="'点击查看行驶证原件：' + att.name"
               >
                 <i class="fa-solid fa-id-card text-sky-600 text-[9px]"></i>
                 <span>行驶证{{ veh.attachments.length > 1 ? `(${idx + 1})` : '' }}</span>
-                <i class="fa-solid fa-arrow-up-right-from-square text-[8px] text-sky-500"></i>
-              </a>
+                <i class="fa-regular fa-eye text-[9px] text-sky-500"></i>
+              </button>
             </template>
 
             <!-- 手机端到期日期轻量显示 -->
@@ -320,17 +320,17 @@
                 <i class="fa-solid fa-paperclip text-sky-600 text-[10px]"></i>
                 <span>保单凭证:</span>
               </span>
-              <a
+              <button
                 v-for="(att, aIdx) in activePolicy.attachments"
                 :key="aIdx"
-                :href="getAttachmentUrl(att.url)"
-                target="_blank"
-                class="inline-flex items-center space-x-1 px-2 py-0.5 bg-slate-50 hover:bg-sky-50 text-slate-600 hover:text-sky-700 border border-slate-200 rounded text-[10px] transition shadow-2xs"
+                type="button"
+                @click.stop="openAttachmentPreview(att, activePolicy.attachments)"
+                class="inline-flex items-center space-x-1 px-2 py-0.5 bg-slate-50 hover:bg-sky-50 text-slate-600 hover:text-sky-700 border border-slate-200 rounded text-[10px] transition shadow-2xs cursor-pointer"
                 :title="att.name"
               >
-                <i class="fa-regular" :class="att.name?.endsWith('.pdf') ? 'fa-file-pdf text-rose-500' : 'fa-file-image text-sky-500'"></i>
+                <i class="fa-regular" :class="att.name?.toLowerCase().endsWith('.pdf') ? 'fa-file-pdf text-rose-500' : 'fa-file-image text-sky-500'"></i>
                 <span class="truncate max-w-[110px]">{{ att.name }}</span>
-              </a>
+              </button>
             </div>
             <span v-else class="text-slate-400 text-[11px]">暂未上传电子保单附件</span>
           </div>
@@ -412,7 +412,7 @@
 import { computed } from 'vue';
 import { formatMoney, getTodayStr, getCompanyPhone } from '../../utils/helpers.js';
 import { extractVehicleInsuranceRecords } from '../../utils/payment-schedule.js';
-import { getAttachmentUrl } from '../../api/index.js';
+import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 const props = defineProps({
   veh: { type: Object, required: true },

@@ -55,18 +55,18 @@
                 <span class="font-medium text-slate-800" :title="veh.companyName || veh.owner">
                   {{ veh.companyName || veh.owner }}
                 </span>
-                <!-- 行驶证快速查看链接 (如有) -->
-                <a
+                <!-- 行驶证快速查看按钮 (如有) -->
+                <button
                   v-if="veh.attachments && veh.attachments.length > 0"
-                  :href="getAttachmentUrl(veh.attachments[0].url)"
-                  target="_blank"
+                  type="button"
+                  @click.stop="openAttachmentPreview(veh.attachments[0], veh.attachments)"
                   class="text-[10px] text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 px-1.5 py-0.5 rounded-md border border-sky-200 inline-flex items-center space-x-0.5 shrink-0 transition cursor-pointer"
                   :title="'查看行驶证原件：' + veh.attachments[0].name"
                 >
                   <i class="fa-solid fa-id-card text-[9px] text-sky-600"></i>
                   <span>行驶证</span>
-                  <i class="fa-solid fa-arrow-up-right-from-square text-[8px] text-sky-500"></i>
-                </a>
+                  <i class="fa-regular fa-eye text-[9px] text-sky-500"></i>
+                </button>
               </div>
               <div v-if="veh.isCompany || veh.companyName" class="flex items-center space-x-2 text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">
                 <span v-if="veh.driver">使用人: {{ veh.driver }}</span>
@@ -261,7 +261,7 @@
 <script setup>
 import { formatMoney, getTodayStr } from '../../utils/helpers.js';
 import { extractVehicleInsuranceRecords } from '../../utils/payment-schedule.js';
-import { getAttachmentUrl } from '../../api/index.js';
+import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 defineProps({
   filteredVehicles: { type: Array, default: () => [] }

@@ -188,38 +188,39 @@
 
         <!-- 电子保单合同附件直达预览 -->
         <template v-if="pol.attachments && pol.attachments.length > 0">
-          <a
+          <button
             v-if="pol.attachments.length === 1"
-            :href="getAttachmentUrl(pol.attachments[0].url)"
-            target="_blank"
-            @click.stop
-            class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-white border border-slate-200 text-sky-700 hover:bg-sky-50 font-medium shadow-2xs transition"
-            :title="'在线打开合同原件: ' + pol.attachments[0].name"
+            type="button"
+            @click.stop="openAttachmentPreview(pol.attachments[0], pol.attachments)"
+            class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-white border border-slate-200 text-sky-700 hover:bg-sky-50 font-medium shadow-2xs transition cursor-pointer"
+            :title="'在线预览合同原件: ' + pol.attachments[0].name"
           >
-            <i class="fa-regular fa-file-pdf text-rose-500"></i>
+            <i class="fa-regular fa-file-pdf text-rose-500" v-if="pol.attachments[0].name && pol.attachments[0].name.toLowerCase().endsWith('.pdf')"></i>
+            <i class="fa-regular fa-file-image text-sky-500" v-else></i>
             <span>合同原件</span>
-          </a>
+          </button>
           <div v-else class="relative group/att">
             <button
               type="button"
+              @click.stop="openAttachmentPreview(pol.attachments[0], pol.attachments)"
               class="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-white border border-slate-200 text-sky-700 hover:bg-sky-50 font-medium shadow-2xs transition cursor-pointer"
             >
               <i class="fa-solid fa-paperclip text-sky-600"></i>
               <span>{{ pol.attachments.length }} 份原件</span>
             </button>
             <div class="absolute bottom-full left-0 mb-1 hidden group-hover/att:block z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5 min-w-[200px] text-xs">
-              <a
+              <button
                 v-for="att in pol.attachments"
                 :key="att.id || att.storedName"
-                :href="getAttachmentUrl(att.url)"
-                target="_blank"
-                class="flex items-center gap-2 p-1.5 hover:bg-slate-50 rounded-lg text-slate-700 hover:text-sky-700 truncate"
+                type="button"
+                @click.stop="openAttachmentPreview(att, pol.attachments)"
+                class="w-full text-left flex items-center gap-2 p-1.5 hover:bg-slate-50 rounded-lg text-slate-700 hover:text-sky-700 truncate cursor-pointer"
                 :title="att.name"
               >
-                <i class="fa-regular fa-file-pdf text-rose-500 shrink-0" v-if="att.name && att.name.endsWith('.pdf')"></i>
+                <i class="fa-regular fa-file-pdf text-rose-500 shrink-0" v-if="att.name && att.name.toLowerCase().endsWith('.pdf')"></i>
                 <i class="fa-regular fa-file-image text-sky-500 shrink-0" v-else></i>
                 <span class="truncate">{{ att.name }}</span>
-              </a>
+              </button>
             </div>
           </div>
         </template>
@@ -248,7 +249,7 @@
 <script setup>
 import { ref } from 'vue';
 import { formatMoney, getTypeBadgeClass } from '../../utils/helpers.js';
-import { getAttachmentUrl } from '../../api/index.js';
+import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 defineProps({
   pol: {

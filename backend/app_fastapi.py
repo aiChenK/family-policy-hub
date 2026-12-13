@@ -158,7 +158,14 @@ def create_fastapi_app():
                 raise HTTPException(status_code=500, detail=f"保存附件异常: {e}")
 
     @app.get("/api/attachments/{category}/{filename:path}")
-    async def get_attachment(category: str, filename: str, request: Request, token: str = ""):
+    async def get_attachment(
+        category: str,
+        filename: str,
+        request: Request,
+        token: str = "",
+        download: int = 0,
+        name: str = "",
+    ):
         if config.ACCESS_PASSWORD:
             auth_header = request.headers.get("Authorization", "")
             tok = auth.extract_bearer_token(auth_header) or token
@@ -170,6 +177,14 @@ def create_fastapi_app():
         if not file_path:
             raise HTTPException(status_code=404, detail="附件不存在或已被移除")
         mime_type, _ = mimetypes.guess_type(file_path)
+        if download:
+            download_name = storage.resolve_download_filename(file_path, name)
+            return FileResponse(
+                file_path,
+                media_type=mime_type or "application/octet-stream",
+                filename=download_name,
+                content_disposition_type="attachment"
+            )
         return FileResponse(
             file_path,
             media_type=mime_type or "application/octet-stream",

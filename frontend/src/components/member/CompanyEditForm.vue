@@ -154,9 +154,13 @@
             >
               <i class="fa-regular fa-pen-to-square"></i>
             </button>
-            <a :href="getAttachmentUrl(att.url)" target="_blank" class="text-indigo-600 hover:text-indigo-800 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 rounded-lg text-[11px] font-medium transition cursor-pointer">
+            <button
+              type="button"
+              @click="openAttachmentPreview(att, form.attachments)"
+              class="text-indigo-600 hover:text-indigo-800 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 rounded-lg text-[11px] font-medium transition cursor-pointer"
+            >
               <i class="fa-regular fa-eye mr-1"></i>预览
-            </a>
+            </button>
             <button type="button" @click="removeAttachment(idx)" class="text-rose-500 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-50 transition cursor-pointer" title="删除附件">
               <i class="fa-regular fa-trash-can"></i>
             </button>
@@ -200,7 +204,8 @@
 
 <script setup>
 import { ref, nextTick } from 'vue';
-import { AppApi, getAttachmentUrl } from '../../api/index.js';
+import { AppApi } from '../../api/index.js';
+import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 const props = defineProps({
   form: { type: Object, required: true },

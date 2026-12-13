@@ -7,10 +7,10 @@ Python 标准库平滑降级引擎
 import os
 import json
 import datetime
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import SimpleHTTPRequestHandler
 import re
-from urllib.parse import unquote
+import mimetypes
 from . import config, auth, storage, utils, ai_service
 
 
@@ -95,36 +95,56 @@ class StandardHandler(SimpleHTTPRequestHandler):
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, HEAD')
         self.end_headers()
 
+    def _serve_attachment(self, path: str, query: str, send_body: bool = True) -> None:
+        """统一处理附件预览 (inline) 与下载 (attachment) 请求"""
+        if not self.check_authorized(query):
+            if send_body:
+                self.send_json(401, {"error": "未授权访问或登录已过期"})
+            else:
+                self.send_response(401)
+                self.end_headers()
+            return
+        parts = path.split('/')
+        if len(parts) >= 5:
+            cat = parts[3]
+            fname = unquote('/'.join(parts[4:]))
+            fpath = storage.get_attachment_path(cat, fname)
+            if fpath and os.path.exists(fpath):
+                mime_type, _ = mimetypes.guess_type(fpath)
+                mime_type = mime_type or 'application/octet-stream'
+                params = parse_qs(query or '')
+                is_download = params.get('download', ['0'])[0] in ('1', 'true', 'yes')
+                req_name = params.get('name', [''])[0]
+                disp_type = 'attachment' if is_download else 'inline'
+                disp_name = storage.resolve_download_filename(fpath, req_name) if is_download else os.path.basename(fpath)
+                encoded_name = quote(disp_name)
+
+                self.send_response(200)
+                self.send_header('Content-Type', mime_type)
+                if send_body:
+                    with open(fpath, 'rb') as f:
+                        content = f.read()
+                    self.send_header('Content-Length', str(len(content)))
+                else:
+                    self.send_header('Content-Length', str(os.path.getsize(fpath)))
+                self.send_header('Content-Disposition', f"{disp_type}; filename*=UTF-8''{encoded_name}")
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                if send_body:
+                    self.wfile.write(content)
+                return
+        if send_body:
+            self.send_json(404, {"error": "附件不存在"})
+        else:
+            self.send_response(404)
+            self.end_headers()
+
     def do_HEAD(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path.strip()
         query = parsed.query.strip()
         if path.startswith('/api/attachments/'):
-            if not self.check_authorized(query):
-                self.send_response(401)
-                self.end_headers()
-                return
-            import mimetypes
-            from urllib.parse import unquote, quote
-            parts = path.split('/')
-            if len(parts) >= 5:
-                cat = parts[3]
-                fname = unquote('/'.join(parts[4:]))
-                fpath = storage.get_attachment_path(cat, fname)
-                if fpath and os.path.exists(fpath):
-                    mime_type, _ = mimetypes.guess_type(fpath)
-                    mime_type = mime_type or 'application/octet-stream'
-                    fsize = os.path.getsize(fpath)
-                    self.send_response(200)
-                    self.send_header('Content-Type', mime_type)
-                    self.send_header('Content-Length', str(fsize))
-                    encoded_name = quote(os.path.basename(fpath))
-                    self.send_header('Content-Disposition', f"inline; filename*=UTF-8''{encoded_name}")
-                    self.send_header('Access-Control-Allow-Origin', '*')
-                    self.end_headers()
-                    return
-            self.send_response(404)
-            self.end_headers()
+            self._serve_attachment(path, query, send_body=False)
             return
         return super().do_HEAD()
 
@@ -195,29 +215,7 @@ class StandardHandler(SimpleHTTPRequestHandler):
                 self.send_json(200, storage.scan_orphan_attachments())
                 return
             elif path.startswith('/api/attachments/'):
-                # 提取 /api/attachments/{category}/{filename}
-                import mimetypes
-                from urllib.parse import unquote, quote
-                parts = path.split('/')
-                if len(parts) >= 5:
-                    cat = parts[3]
-                    fname = unquote('/'.join(parts[4:]))
-                    fpath = storage.get_attachment_path(cat, fname)
-                    if fpath and os.path.exists(fpath):
-                        mime_type, _ = mimetypes.guess_type(fpath)
-                        mime_type = mime_type or 'application/octet-stream'
-                        with open(fpath, 'rb') as f:
-                            content = f.read()
-                        self.send_response(200)
-                        self.send_header('Content-Type', mime_type)
-                        self.send_header('Content-Length', str(len(content)))
-                        encoded_name = quote(os.path.basename(fpath))
-                        self.send_header('Content-Disposition', f"inline; filename*=UTF-8''{encoded_name}")
-                        self.send_header('Access-Control-Allow-Origin', '*')
-                        self.end_headers()
-                        self.wfile.write(content)
-                        return
-                self.send_json(404, {"error": "附件不存在"})
+                self._serve_attachment(path, query, send_body=True)
                 return
             else:
                 self.send_json(404, {"error": "API route not found"})

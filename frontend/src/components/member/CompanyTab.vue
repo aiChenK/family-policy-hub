@@ -98,19 +98,19 @@
               <span>营业执照凭证原件：</span>
             </div>
             <div class="flex items-center space-x-2 overflow-x-auto py-1">
-              <a
+              <button
                 v-for="att in comp.attachments"
                 :key="att.id"
-                :href="getAttachmentUrl(att.url)"
-                target="_blank"
+                type="button"
+                @click="openAttachmentPreview(att, comp.attachments)"
                 class="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-indigo-50/80 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-medium border border-indigo-200/60 transition shadow-2xs cursor-pointer"
                 :title="att.name"
               >
-                <i class="fa-regular fa-file-image text-indigo-600" v-if="!att.name.endsWith('.pdf')"></i>
+                <i class="fa-regular fa-file-image text-indigo-600" v-if="!att.name?.toLowerCase().endsWith('.pdf')"></i>
                 <i class="fa-regular fa-file-pdf text-rose-500" v-else></i>
                 <span class="truncate max-w-[150px]">{{ att.name }}</span>
-                <i class="fa-solid fa-arrow-up-right-from-square text-[10px] opacity-70"></i>
-              </a>
+                <i class="fa-regular fa-eye text-[10px] opacity-70"></i>
+              </button>
             </div>
           </div>
           <div v-else class="text-[11px] text-slate-400 py-1">
@@ -155,7 +155,8 @@
 <script setup>
 import { ref, watch, nextTick } from 'vue';
 import { deepClone } from '../../utils/helpers.js';
-import { AppApi, getAttachmentUrl } from '../../api/index.js';
+import { AppApi } from '../../api/index.js';
+import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 import CompanyEditForm from './CompanyEditForm.vue';
 
 const props = defineProps({

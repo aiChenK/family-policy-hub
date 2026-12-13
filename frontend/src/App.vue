@@ -212,6 +212,9 @@
         @saved="handleAiSettingsSaved"
       />
 
+      <!-- 附件（PDF / 图片）当前界面预览与下载弹窗 -->
+      <AttachmentPreviewModal />
+
       <!-- 移动端专用吸底 TabBar -->
       <MobileTabBar
         :current-tab="currentTab"
@@ -243,6 +246,7 @@ import { useAppData } from './composables/useAppData.js';
 import { useAuth } from './composables/useAuth.js';
 import { usePolicyActions } from './composables/usePolicyActions.js';
 import { usePaymentActions } from './composables/usePaymentActions.js';
+import { closeAttachmentPreview } from './composables/useAttachmentPreview.js';
 
 // 组件引入
 import HeaderNav from './components/HeaderNav.vue';
@@ -256,6 +260,7 @@ import AttachmentCleanerModal from './components/AttachmentCleanerModal.vue';
 import InsurancePhoneModal from './components/InsurancePhoneModal.vue';
 import MemberManagementModal from './components/MemberManagementModal.vue';
 import AiSettingsModal from './components/AiSettingsModal.vue';
+import AttachmentPreviewModal from './components/AttachmentPreviewModal.vue';
 
 // 视图引入
 import DashboardView from './views/DashboardView.vue';
@@ -319,6 +324,7 @@ const {
   onLoginSuccess: loadData,
   onSecurityClear: () => {
     clearSensitiveData();
+    closeAttachmentPreview();
     activeModalPolicy.value = null;
     activePaymentsPolicy.value = null;
     editForm.value = { show: false, isNew: false, data: {} };
