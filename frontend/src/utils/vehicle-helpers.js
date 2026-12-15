@@ -51,6 +51,11 @@ export function getDaysUntilExpire(veh) {
   return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 }
 
+export function needsRenewal(veh) {
+  const days = getDaysUntilExpire(veh);
+  return days !== null && days <= 30;
+}
+
 /**
  * 物理清理附件文件
  */
@@ -210,11 +215,9 @@ export function filterVehicles(vehicles = [], { query = '', owner = '', status =
       }
     }
 
-    const days = getDaysUntilExpire(v);
-    const hasActive = !!getActivePolicy(v);
-    if (status === 'active' && !hasActive) return false;
-    if (status === 'expiring' && (days === null || days < 0 || days > 30)) return false;
-    if (status === 'no_policy' && hasActive) return false;
+    if (status === 'active' && !getActivePolicy(v)) return false;
+    if (status === 'expiring' && !needsRenewal(v)) return false;
+    if (status === 'no_policy' && getLatestPolicy(v)) return false;
 
     if (q) {
       const matchPlate = (v.plateNo || '').toLowerCase().includes(q);

@@ -63,9 +63,9 @@ export const AppCharts = {
       data: {
         labels: years.map(y => y + '年'),
         datasets: [{
-          label: '年度实交保费 (元)',
+          label: '年度记账保费（元）',
           data: values,
-          backgroundColor: '#0ea5e9',
+          backgroundColor: years.map(year => year === years.at(-1) ? '#0369a1' : '#94b7ca'),
           borderRadius: 6,
           barPercentage: 0.6
         }]
@@ -77,7 +77,7 @@ export const AppCharts = {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              label: (c) => ' 实交: ¥' + Number(c.raw).toLocaleString('zh-CN', { minimumFractionDigits: 2 })
+              label: (c) => ' 记账金额 ¥' + Number(c.raw).toLocaleString('zh-CN', { minimumFractionDigits: 2 })
             }
           }
         },
@@ -139,7 +139,7 @@ export const AppCharts = {
         labels: members,
         datasets: [{
           data: values,
-          backgroundColor: ['#0284c7', '#38bdf8', '#818cf8', '#a855f7', '#f43f5e', '#10b981'],
+          backgroundColor: ['#075985', '#528f99', '#8193b5', '#b78e58', '#a66b79', '#527967'],
           borderWidth: 2,
           borderColor: '#ffffff'
         }]
@@ -151,7 +151,7 @@ export const AppCharts = {
         plugins: {
           legend: {
             position: 'bottom',
-            labels: { boxWidth: 10, font: { size: 11 } }
+            labels: { boxWidth: 10, font: { size: 12 } }
           },
           tooltip: {
             callbacks: {

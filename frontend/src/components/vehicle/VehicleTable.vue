@@ -32,7 +32,7 @@
             class="group hover:bg-slate-50/80 transition-colors"
           >
             <!-- 固定头部首列：车牌号（稍微放大、加粗等宽、跟随整行hover底色） -->
-            <td class="sticky left-0 z-10 bg-white group-hover:bg-slate-50/90 transition-colors py-3 px-2.5 sm:px-4 whitespace-nowrap shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)] border-r border-slate-200/80">
+            <td class="sticky left-0 z-10 bg-white group-hover:bg-slate-50 transition-colors py-3 px-2.5 sm:px-4 whitespace-nowrap shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)] border-r border-slate-200/80">
               <span class="font-mono font-bold text-xs sm:text-sm text-slate-900 tracking-wide select-all">
                 {{ veh.plateNo }}
               </span>
@@ -48,7 +48,7 @@
               <div class="flex items-center space-x-1.5 flex-nowrap">
                 <span
                   v-if="veh.isCompany || veh.companyName"
-                  class="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold shrink-0"
+                  class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[10px] font-bold shrink-0"
                 >
                   公户
                 </span>
@@ -191,7 +191,7 @@
                 <span>{{ getInsuranceStatusInfo(veh).label }}</span>
                 <span
                   v-if="getInsuranceStatusInfo(veh).subText"
-                  class="text-[11px] opacity-80 font-mono tracking-tight"
+                  class="text-xs font-mono"
                 >
                   ({{ getInsuranceStatusInfo(veh).subText }})
                 </span>
@@ -199,8 +199,8 @@
             </td>
 
             <!-- 固定尾部列：操作列（大屏固定右侧，手机端随横滑自由展示） -->
-            <td class="sm:sticky sm:right-0 sm:z-10 bg-white group-hover:bg-slate-50/90 transition-colors py-2.5 px-3 sm:px-4 text-right whitespace-nowrap sm:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] sm:border-l border-slate-200/80">
-              <div class="inline-flex flex-col items-end justify-center gap-1.5">
+            <td class="sm:sticky sm:right-0 sm:z-10 bg-white group-hover:bg-slate-50 transition-colors py-2.5 px-3 sm:px-4 text-right whitespace-nowrap sm:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] sm:border-l border-slate-200/80">
+              <div class="inline-flex flex-col items-end justify-center gap-1.5 max-md:[&_button]:min-h-10">
                 <!-- 第一行：核心保单业务操作 -->
                 <div class="flex items-center gap-2">
                   <button
@@ -259,8 +259,8 @@
 </template>
 
 <script setup>
-import { formatMoney, getTodayStr } from '../../utils/helpers.js';
-import { extractVehicleInsuranceRecords } from '../../utils/payment-schedule.js';
+import { formatMoney } from '../../utils/helpers.js';
+import { getVehicleRecords, getActivePolicy, getDaysUntilExpire, getLatestPolicy } from '../../utils/vehicle-helpers.js';
 import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 defineProps({
@@ -275,40 +275,6 @@ defineEmits([
   'edit-vehicle',
   'delete-vehicle'
 ]);
-
-function getVehicleRecords(veh) {
-  return extractVehicleInsuranceRecords(veh);
-}
-
-function getLatestPolicy(veh) {
-  const records = getVehicleRecords(veh);
-  return records.length > 0 ? records[0] : null;
-}
-
-function getActivePolicy(veh) {
-  const records = getVehicleRecords(veh);
-  if (records.length === 0) return null;
-  const today = getTodayStr();
-
-  const unexpired = records.filter(r => {
-    if (r.endDate) return r.endDate >= today;
-    return Number(r.year) >= new Date().getFullYear();
-  });
-
-  if (unexpired.length === 0) return null;
-  const running = unexpired.find(r => r.startDate && r.startDate <= today && r.endDate >= today);
-  return running || unexpired[0];
-}
-
-function getDaysUntilExpire(veh) {
-  const active = getActivePolicy(veh);
-  const target = active || getLatestPolicy(veh);
-  if (!target || !target.endDate) return null;
-  const today = new Date(getTodayStr());
-  const endDate = new Date(target.endDate);
-  const diffTime = endDate.getTime() - today.getTime();
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-}
 
 function getTotalPremium(veh) {
   const p = getActivePolicy(veh);
@@ -353,7 +319,7 @@ function getInsuranceStatusInfo(veh) {
     return {
       label: '今日到期',
       subText: '请续保',
-      dotClass: 'bg-amber-500 animate-pulse',
+      dotClass: 'bg-amber-500',
       badgeClass: 'bg-amber-50 text-amber-800 border-amber-200/80',
     };
   }
@@ -361,7 +327,7 @@ function getInsuranceStatusInfo(veh) {
     return {
       label: '即将到期',
       subText: `剩${days}天`,
-      dotClass: 'bg-amber-500 animate-pulse',
+      dotClass: 'bg-amber-500',
       badgeClass: 'bg-amber-50 text-amber-800 border-amber-200/80',
     };
   }

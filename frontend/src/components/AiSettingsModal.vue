@@ -74,7 +74,7 @@
             <label class="block font-bold text-slate-700 text-xs flex justify-between items-center">
               <span>API Key (接口密钥) <span class="text-rose-500">*</span></span>
               <span v-if="initialHasApiKey" class="text-[10px] text-emerald-600 font-normal">
-                <i class="fa-solid fa-shield-check mr-0.5"></i>已存储密钥 (未修改时将继续沿用)
+                <i class="fa-solid fa-shield-halved mr-0.5"></i>已存储密钥 (未修改时将继续沿用)
               </span>
             </label>
             <div class="relative">

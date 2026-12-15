@@ -40,7 +40,7 @@
           <!-- 在用附件 -->
           <div class="p-3 sm:p-3.5 bg-sky-50/60 rounded-xl border border-sky-100">
             <div class="text-[11px] font-medium text-sky-700 flex items-center space-x-1.5">
-              <i class="fa-solid fa-shield-check text-sky-500"></i>
+              <i class="fa-solid fa-shield-halved text-sky-500"></i>
               <span>在保凭证</span>
             </div>
             <div class="mt-1 flex items-baseline space-x-1">

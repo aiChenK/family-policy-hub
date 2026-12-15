@@ -1,5 +1,5 @@
 <template>
-  <section class="space-y-6">
+  <section class="space-y-4 lg:space-y-6">
     <!-- 顶部到期高急预警横幅与统计指标卡片 -->
     <VehicleStatsBanner
       :vehicle-total-count="vehicles.length"
@@ -12,16 +12,16 @@
     />
 
     <!-- 筛选栏与解耦的两步操作按钮 -->
-    <div class="bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-sm space-y-3">
+    <div class="bg-white p-3 sm:p-4 rounded-2xl border border-slate-200 space-y-3 [&_button]:min-h-10 [&_select]:min-h-10">
       <!-- 第一行：搜索框与主行动按钮组 -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div class="relative flex-1 min-w-0">
           <input
-            v-model="searchQuery"
-            placeholder="搜索车牌/车型/车主/保司..."
+            v-model="searchQuery" type="search" aria-label="搜索车辆"
+            placeholder="搜索车牌、车型、车主或保司"
             class="text-xs bg-slate-50 border border-slate-200 rounded-xl pl-7 pr-3 py-2 w-full font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500"
           />
-          <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
+          <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 text-xs"></i>
         </div>
 
         <!-- 移动端并排的两步核心操作按钮 -->
@@ -29,7 +29,7 @@
           <!-- 步骤一：录入车辆信息 -->
           <button
             @click="openAddVehicleModal"
-            class="inline-flex items-center justify-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl text-slate-700 bg-slate-100 hover:bg-slate-200 transition border border-slate-200/80 shadow-2xs cursor-pointer"
+            class="inline-flex items-center justify-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl text-slate-700 bg-slate-100 hover:bg-slate-200 transition border border-slate-200/80 cursor-pointer"
             title="第一步：录入车辆行驶证与车架号档案"
           >
             <i class="fa-solid fa-car text-sky-600"></i>
@@ -40,7 +40,7 @@
           <button
             @click="openAddPolicyModal('')"
             :disabled="vehicles.length === 0"
-            class="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl text-white bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            class="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl text-white bg-sky-700 hover:bg-sky-800 transition shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             title="第二步：选择车辆录入当期或历年车险保单"
           >
             <i class="fa-solid fa-shield-halved"></i>
@@ -50,12 +50,12 @@
       </div>
 
       <!-- 第二行：车主筛选、到期状态胶囊与视图切换 -->
-      <div class="flex flex-wrap gap-2 items-center justify-between pt-1 border-t border-slate-100 sm:border-0 sm:pt-0">
-        <div class="flex items-center gap-2 flex-1 min-w-0 overflow-x-auto no-scrollbar py-0.5">
+      <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center lg:flex lg:justify-between pt-1 border-t border-slate-100 sm:border-0 sm:pt-0">
+        <div class="contents lg:flex lg:items-center lg:gap-2 lg:flex-1 lg:min-w-0">
           <!-- 车主与归属筛选 -->
           <select
             v-model="filterOwner"
-            class="text-xs bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-500 shrink-0"
+            class="text-sm min-w-0 lg:max-w-[40%] bg-white border border-slate-200 rounded-lg px-2 py-1.5 text-slate-700" aria-label="选择车主"
           >
             <option value="">全部车辆 ({{ vehicles.length }})</option>
             <optgroup label="个人私家车">
@@ -68,7 +68,7 @@
           </select>
 
           <!-- 到期与保单状态筛选 -->
-          <div class="inline-flex bg-slate-100 p-0.5 rounded-xl text-xs font-medium shrink-0">
+          <div class="flex row-start-2 col-span-2 bg-slate-100 p-0.5 rounded-xl text-sm font-medium [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:px-1 lg:[&>button]:px-3 [&>button]:justify-center">
             <button
               @click="filterStatus = 'all'"
               :class="filterStatus === 'all' ? 'bg-white shadow-sm text-slate-900 font-bold' : 'text-slate-500 hover:text-slate-800'"
@@ -89,7 +89,7 @@
               class="px-2 sm:px-3 py-1.5 rounded-lg transition flex items-center space-x-1 cursor-pointer"
             >
               <span>待续保</span>
-              <span v-if="expiringSoonCount > 0" class="px-1.5 py-0.2 bg-amber-500 text-white text-[10px] rounded-full font-bold">{{ expiringSoonCount }}</span>
+              <span v-if="expiringSoonCount > 0" class="px-1.5 py-0.5 bg-amber-500 text-white text-xs rounded-full font-bold">{{ expiringSoonCount }}</span>
             </button>
             <button
               @click="filterStatus = 'no_policy'"
@@ -97,17 +97,17 @@
               class="px-2 sm:px-3 py-1.5 rounded-lg transition flex items-center space-x-1 cursor-pointer"
             >
               <span>待录</span>
-              <span v-if="vehiclesWithoutInsuranceCount > 0" class="px-1.5 py-0.2 bg-slate-400 text-white text-[10px] rounded-full">{{ vehiclesWithoutInsuranceCount }}</span>
+              <span v-if="vehiclesWithoutInsuranceCount > 0" class="px-1.5 py-0.5 bg-slate-400 text-white text-xs rounded-full">{{ vehiclesWithoutInsuranceCount }}</span>
             </button>
           </div>
         </div>
 
         <!-- 视图切换 -->
-        <div class="inline-flex bg-slate-100 p-0.5 rounded-xl text-xs font-medium shrink-0">
+        <div class="flex row-start-2 col-span-2 bg-slate-100 p-0.5 rounded-xl text-sm font-medium [&>button]:flex-1 [&>button]:whitespace-nowrap [&>button]:px-1 lg:[&>button]:px-3 [&>button]:justify-center">
           <button
             @click="viewMode = 'grid'"
             :class="viewMode === 'grid' ? 'bg-white shadow-sm text-sky-700 font-bold' : 'text-slate-500'"
-            class="px-2.5 py-1 rounded-lg cursor-pointer"
+            class="min-w-10 px-2.5 py-1 rounded-lg cursor-pointer"
             title="卡片视图"
           >
             <i class="fa-solid fa-table-cells-large"></i>
@@ -115,7 +115,7 @@
           <button
             @click="viewMode = 'table'"
             :class="viewMode === 'table' ? 'bg-white shadow-sm text-sky-700 font-bold' : 'text-slate-500'"
-            class="px-2.5 py-1 rounded-lg cursor-pointer"
+            class="min-w-10 px-2.5 py-1 rounded-lg cursor-pointer"
             title="表格视图"
           >
             <i class="fa-solid fa-list"></i>
@@ -155,10 +155,14 @@
     />
 
     <!-- 空状态提示 -->
-    <div v-else class="bg-white rounded-3xl border border-slate-200 p-12 text-center text-slate-400">
+    <div v-else-if="vehicles.length" class="py-10 text-sm text-center text-slate-600">
+      没有符合条件的车辆
+      <button class="block mx-auto mt-2 p-3 text-sky-700" @click="searchQuery = ''; filterOwner = ''; filterStatus = 'all'">清除筛选</button>
+    </div>
+    <div v-else class="bg-white rounded-3xl border border-slate-200 p-12 text-center text-slate-500">
       <i class="fa-solid fa-car text-5xl mb-3 text-slate-300"></i>
       <h4 class="text-base font-bold text-slate-700 mb-1">暂无车辆与车险记录</h4>
-      <p class="text-xs text-slate-400 mb-5">先录入爱车基本档案（车牌、车型、行驶证），随后录入或补录历年车险保单。</p>
+      <p class="text-xs text-slate-500 mb-5">先录入爱车基本档案（车牌、车型、行驶证），随后录入或补录历年车险保单。</p>
       <button
         @click="openAddVehicleModal"
         class="inline-flex items-center space-x-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
@@ -217,12 +221,12 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { getTodayStr, deepClone } from '../utils/helpers.js';
+import { deepClone } from '../utils/helpers.js';
 import {
   getVehicleRecords,
   getLatestPolicy,
   getActivePolicy,
-  getDaysUntilExpire,
+  needsRenewal,
   cleanAttachmentList,
   buildDefaultPolicyForm,
   formatPolicyRecord,
@@ -289,15 +293,10 @@ const vehiclesWithInsuranceCount = computed(() => {
 });
 
 const vehiclesWithoutInsuranceCount = computed(() => {
-  return (props.vehicles || []).filter(v => !getActivePolicy(v)).length;
+  return (props.vehicles || []).filter(v => !getLatestPolicy(v)).length;
 });
 
-const expiringSoonCount = computed(() => {
-  return (props.vehicles || []).filter(v => {
-    const days = getDaysUntilExpire(v);
-    return days !== null && days >= 0 && days <= 30;
-  }).length;
-});
+const expiringSoonCount = computed(() => props.vehicles.filter(needsRenewal).length);
 
 const companyVehicles = computed(() => {
   return (props.vehicles || []).filter(v => v.isCompany || v.companyName);

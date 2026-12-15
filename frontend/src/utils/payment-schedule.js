@@ -77,6 +77,14 @@ export function extractVehicleInsuranceRecords(v) {
   }).sort((a, b) => (b.year || 0) - (a.year || 0));
 }
 
+export function paymentStatusLabel(item) {
+  if (item.status === 'unpaid') return '扣款异常';
+  if (item.status === 'upcoming') return item.isNearUpcoming ? `${item.diffDays} 天后到期` : '未到期';
+  if (item.isScheduledPayment) return '按期记账';
+  if (item.isVehicle || item.isArchive) return '已缴';
+  return '已确认';
+}
+
 export const PaymentScheduleEngine = {
   /**
    * 生成完整的历史与未来缴费台账列表 (按应缴日期倒序)
@@ -129,7 +137,7 @@ export const PaymentScheduleEngine = {
 
         // 核心理念：到期自动扣款，除非被显式标记为扣款失败/未缴 (conf.paid === false)
         const isExplicitUnpaid = conf && conf.paid === false;
-        const isExplicitPaid = conf && conf.paid === true;
+        const isExplicitPaid = conf?.paid === true;
         const isArrived = dueDate <= todayStr;
 
         let isPaid = false;
@@ -188,10 +196,11 @@ export const PaymentScheduleEngine = {
           status: status,
           isPaid: isPaid,
           isExplicitUnpaid: isExplicitUnpaid,
+          isScheduledPayment: isPaid && !isExplicitPaid,
           isNearUpcoming: isNearUpcoming,
           diffDays: diffDays,
           paidDate: conf?.paidDate || (isPaid ? dueDate : ''),
-          note: conf?.note || (isExplicitUnpaid ? '标记扣款失败' : (isPaid ? '银行自动代扣' : '')),
+          note: conf?.note || (isExplicitUnpaid ? '标记扣款失败' : (isExplicitPaid ? '已确认' : '')),
           confirmedAt: conf?.confirmedAt || '',
           policyStatus: p.status,
           isVehicle: false,
@@ -354,6 +363,7 @@ export const PaymentScheduleEngine = {
         paymentMonth: month,
         paymentDay: day,
         currentYearPaid: isPaid,
+        isScheduledPayment: isPaid && conf?.paid !== true,
         isUnpaid: isUnpaid,
         isUpcoming: isUpcoming,
         isDuePending: false // 废除待核实红点

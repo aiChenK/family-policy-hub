@@ -1,22 +1,22 @@
 <template>
   <div v-if="show" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-100 max-h-[94vh] sm:max-h-[92vh] flex flex-col">
+    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden border border-slate-100 max-h-[94dvh] sm:max-h-[92dvh] flex flex-col">
       <!-- 弹窗标题栏 -->
       <div class="p-4 sm:p-5 bg-slate-50 border-b border-slate-100 flex justify-between items-center shrink-0">
         <div>
           <h3 class="text-sm sm:text-base font-bold text-slate-900">{{ isNew ? '添加新保单' : '编辑保单信息' }}</h3>
-          <p class="text-[11px] sm:text-xs text-slate-400 mt-0.5">录入基础保障、合同信息与电子保单凭证，系统将自动推算缴费排期</p>
+          <p class="text-xs text-slate-500 mt-0.5">根据保单信息自动推算缴费日期。</p>
         </div>
-        <button @click="$emit('update:show', false)" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+        <button @click="$emit('update:show', false)" class="size-11 shrink-0 text-slate-600 rounded-lg" aria-label="关闭保单编辑">
           <i class="fa-solid fa-xmark text-lg"></i>
         </button>
       </div>
 
       <!-- 表单主体 -->
-      <div class="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 text-xs custom-scrollbar flex-1">
+      <div class="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-5 text-sm custom-scrollbar flex-1">
         <!-- 1. 合同标识与当事人信息 -->
         <div class="space-y-3">
-          <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+          <div class="text-xs font-bold text-slate-500 flex items-center space-x-1.5">
             <i class="fa-solid fa-file-contract text-sky-600"></i>
             <span>1. 合同基本信息与当事人</span>
           </div>
@@ -45,19 +45,19 @@
 
           <!-- 承保形式切换 (单人专属单 vs 家庭多人单) -->
           <div class="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2.5">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-2">
               <div class="flex items-center space-x-2">
                 <i class="fa-solid fa-users text-sky-600 text-sm"></i>
                 <div>
                   <span class="font-bold text-slate-800 text-xs">承保形式</span>
-                  <span class="text-[11px] text-slate-400 ml-1.5">家庭意外险、全家共享医疗险等请选家庭多人单</span>
+                  <span class="text-xs text-slate-500 ml-1.5">家庭意外险、全家共享医疗险等请选家庭多人单</span>
                 </div>
               </div>
-              <div class="inline-flex bg-slate-200/80 p-0.5 rounded-lg text-xs font-medium">
+              <div class="inline-flex shrink-0 bg-slate-200/80 p-0.5 rounded-lg text-sm font-medium [&>button]:flex-1 [&>button]:min-h-10 [&>button]:whitespace-nowrap">
                 <button
                   type="button"
                   @click="toggleFamilyPolicy(false)"
-                  :class="!formData.isFamilyPolicy ? 'bg-white shadow-xs text-sky-700 font-bold' : 'text-slate-500 hover:text-slate-800'"
+                  :class="!formData.isFamilyPolicy ? 'bg-white text-sky-700 font-bold' : 'text-slate-500 hover:text-slate-800'"
                   class="px-2.5 py-1 rounded-md transition"
                 >
                   个人专属单
@@ -65,7 +65,7 @@
                 <button
                   type="button"
                   @click="toggleFamilyPolicy(true)"
-                  :class="formData.isFamilyPolicy ? 'bg-white shadow-xs text-purple-700 font-bold' : 'text-slate-500 hover:text-slate-800'"
+                  :class="formData.isFamilyPolicy ? 'bg-white text-purple-700 font-bold' : 'text-slate-500 hover:text-slate-800'"
                   class="px-2.5 py-1 rounded-md transition flex items-center space-x-1"
                 >
                   <i class="fa-solid fa-people-roof text-xs"></i>
@@ -87,11 +87,11 @@
               <div class="flex items-center justify-between">
                 <label class="font-bold text-purple-900 flex items-center space-x-1.5">
                   <i class="fa-solid fa-user-check text-purple-600"></i>
-                  <span>勾选参保家属 (支持多选) *</span>
+                  <span>参保家属（多选）*</span>
                 </label>
-                <div class="flex space-x-2 text-[10px]">
+                <div class="flex gap-2 text-xs shrink-0 [&>button]:min-h-10">
                   <button type="button" @click="selectAllMembers" class="text-purple-600 hover:text-purple-800 font-medium underline">全选</button>
-                  <button type="button" @click="clearAllMembers" class="text-slate-400 hover:text-slate-600">清空</button>
+                  <button type="button" @click="clearAllMembers" class="text-slate-500 hover:text-slate-600">清空</button>
                 </div>
               </div>
 
@@ -102,14 +102,14 @@
                   v-for="m in members"
                   :key="m"
                   @click="toggleMemberSelection(m)"
-                  :class="(formData.insuredMembers || []).includes(m) ? 'bg-purple-600 text-white font-bold shadow-xs' : 'bg-white text-slate-600 border border-slate-200 hover:border-purple-300'"
+                  :class="(formData.insuredMembers || []).includes(m) ? 'bg-purple-600 text-white font-bold' : 'bg-white text-slate-600 border border-slate-200 hover:border-purple-300'"
                   class="px-2.5 py-1.5 rounded-lg text-xs transition flex items-center space-x-1.5"
                 >
-                  <i class="fa-solid" :class="(formData.insuredMembers || []).includes(m) ? 'fa-check text-[10px]' : 'fa-plus text-[10px] text-slate-400'"></i>
+                  <i class="fa-solid" :class="(formData.insuredMembers || []).includes(m) ? 'fa-check text-xs' : 'fa-plus text-xs text-slate-500'"></i>
                   <span>{{ m }}</span>
                 </button>
               </div>
-              <p v-if="!formData.insuredMembers || formData.insuredMembers.length === 0" class="text-rose-500 text-[11px] font-medium">
+              <p v-if="!formData.insuredMembers || formData.insuredMembers.length === 0" class="text-rose-500 text-xs font-medium">
                 请至少勾选一位家庭参保成员
               </p>
 
@@ -136,7 +136,7 @@
             <div>
               <div class="flex justify-between items-center mb-1">
                 <label class="text-slate-600 font-medium">投保人 (涉及保单豁免)</label>
-                <button type="button" @click="formData.applicant = formData.member" class="text-[10px] text-sky-600 hover:text-sky-800">同被保人</button>
+                <button type="button" @click="formData.applicant = formData.member" class="text-xs text-sky-600 hover:text-sky-800">同被保人</button>
               </div>
               <div class="flex space-x-1.5">
                 <select v-model="formData.applicant" class="w-full bg-white border border-slate-200 rounded-lg p-2">
@@ -154,7 +154,7 @@
 
         <!-- 2. 保障额度与缴费排期 -->
         <div class="space-y-3 pt-2 border-t border-slate-100">
-          <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+          <div class="text-xs font-bold text-slate-500 flex items-center space-x-1.5">
             <i class="fa-solid fa-calculator text-sky-600"></i>
             <span>2. 保额与缴费排期</span>
           </div>
@@ -187,7 +187,7 @@
                 <span>保障起始日期</span>
               </label>
               <input type="date" v-model="formData.startDate" @change="onStartDateChange" class="w-full bg-white border border-slate-200 rounded-lg p-2 font-mono text-xs" />
-              <p class="text-[10px] text-slate-400 mt-1">选择后将自动提取扣费月日</p>
+              <p class="text-xs text-slate-500 mt-1">选择后将自动提取扣费月日</p>
             </div>
             <div>
               <label class="block text-slate-700 font-semibold mb-1 flex items-center space-x-1">
@@ -196,9 +196,9 @@
               </label>
               <div class="flex space-x-2">
                 <input v-model="formData.endDate" placeholder="终身 或 YYYY-MM-DD" class="w-full bg-white border border-slate-200 rounded-lg p-2 font-mono text-xs" />
-                <button type="button" @click="formData.endDate = '终身'; formData.coveragePeriod = '终身'" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[11px] whitespace-nowrap text-slate-600">终身</button>
+                <button type="button" @click="formData.endDate = '终身'; formData.coveragePeriod = '终身'" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs whitespace-nowrap text-slate-600">终身</button>
               </div>
-              <p class="text-[10px] text-slate-400 mt-1">填写“终身”或具体的到期日期</p>
+              <p class="text-xs text-slate-500 mt-1">填写“终身”或具体的到期日期</p>
             </div>
           </div>
 
@@ -211,7 +211,7 @@
               </label>
               <div class="flex items-center space-x-1">
                 <input type="number" min="1" max="50" v-model.number="formData.paymentYears" class="w-16 bg-white border border-slate-200 rounded-lg p-2 font-mono text-xs text-center" />
-                <div class="flex space-x-1 text-[10px]">
+                <div class="flex space-x-1 text-xs">
                   <button type="button" @click="formData.paymentYears = 20" class="px-1.5 py-1 rounded bg-white border border-slate-200 hover:border-sky-400 text-slate-600">20年</button>
                   <button type="button" @click="formData.paymentYears = 10" class="px-1.5 py-1 rounded bg-white border border-slate-200 hover:border-sky-400 text-slate-600">10年</button>
                   <button type="button" @click="formData.paymentYears = 1" class="px-1.5 py-1 rounded bg-white border border-slate-200 hover:border-sky-400 text-slate-600">1年</button>
@@ -237,7 +237,7 @@
 
         <!-- 3. 核保特别约定与责任说明 -->
         <div class="space-y-3 pt-2 border-t border-slate-100">
-          <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center space-x-1.5">
+          <div class="text-xs font-bold text-slate-500 flex items-center space-x-1.5">
             <i class="fa-solid fa-shield-halved text-amber-600"></i>
             <span>3. 核保结论、特别约定与责任</span>
           </div>
@@ -254,7 +254,7 @@
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label class="block text-slate-600 font-medium mb-1">等待期与宽限期</label>
-              <div class="grid grid-cols-2 gap-2">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input v-model="formData.waitingPeriod" placeholder="等待期(如90天)" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs" />
                 <input v-model="formData.gracePeriod" placeholder="宽限期(如60天)" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs" />
               </div>
@@ -286,7 +286,7 @@
 
         <!-- 4. 电子保单与合同附件 -->
         <div class="space-y-3 pt-2 border-t border-slate-100">
-          <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
+          <div class="text-xs font-bold text-slate-500 flex items-center justify-between">
             <div class="flex items-center space-x-1.5">
               <i class="fa-solid fa-paperclip text-sky-600"></i>
               <span>4. 电子保单原件与凭证附件</span>
@@ -314,7 +314,7 @@
                 <input
                   v-model="editingAttName"
                   ref="attNameInputRef"
-                  class="flex-1 bg-white border border-sky-400 rounded-lg px-2.5 py-1 text-xs text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-sky-400"
+                  class="flex-1 min-w-0 bg-white border border-sky-400 rounded-lg px-2.5 py-1 text-xs text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-sky-400"
                   @keydown.enter.prevent="saveAttName(att)"
                   @keydown.esc.prevent="cancelEditAttName"
                   placeholder="请输入保单附件显示名称"
@@ -322,7 +322,7 @@
                 <button
                   type="button"
                   @click="saveAttName(att)"
-                  class="px-2 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-[11px] font-bold transition shrink-0 shadow-xs"
+                  class="px-2 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-bold transition shrink-0"
                   title="确认修改"
                 >
                   <i class="fa-solid fa-check"></i>
@@ -330,7 +330,7 @@
                 <button
                   type="button"
                   @click="cancelEditAttName"
-                  class="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-600 rounded-lg text-[11px] font-medium transition shrink-0"
+                  class="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-600 rounded-lg text-xs font-medium transition shrink-0"
                   title="取消"
                 >
                   <i class="fa-solid fa-xmark"></i>
@@ -349,7 +349,7 @@
                   >
                     {{ att.name }}
                   </div>
-                  <div class="text-[10px] text-slate-400">{{ formatSize(att.size) }} · {{ att.uploadedAt || '已保存' }}</div>
+                  <div class="text-xs text-slate-500">{{ formatSize(att.size) }} · {{ att.uploadedAt || '已保存' }}</div>
                 </div>
               </div>
 
@@ -357,7 +357,7 @@
                 <button
                   type="button"
                   @click="startEditAttName(idx, att.name)"
-                  class="text-slate-400 hover:text-sky-600 p-1 rounded-lg hover:bg-white transition text-[11px]"
+                  class="text-slate-500 hover:text-sky-600 p-1 rounded-lg hover:bg-white transition text-xs"
                   title="修改显示名称"
                 >
                   <i class="fa-regular fa-pen-to-square"></i>
@@ -365,7 +365,7 @@
                 <button
                   type="button"
                   @click="openAttachmentPreview(att, formData.attachments)"
-                  class="text-sky-600 hover:text-sky-800 px-2 py-1 bg-white rounded border border-slate-200 text-[11px] font-medium cursor-pointer"
+                  class="text-sky-600 hover:text-sky-800 px-2 py-1 bg-white rounded border border-slate-200 text-xs font-medium cursor-pointer"
                   title="在线预览/下载"
                 >
                   <i class="fa-regular fa-eye mr-1"></i>预览
@@ -376,7 +376,7 @@
               </div>
             </div>
           </div>
-          <div v-else class="text-center py-4 bg-slate-50/50 rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs">
+          <div v-else class="text-center py-4 bg-slate-50/50 rounded-xl border border-dashed border-slate-200 text-slate-500 text-xs">
             暂无电子保单附件，可上传 PDF 保单或手机拍照件
           </div>
         </div>
@@ -384,12 +384,12 @@
         <!-- 5. 保单在缴/停缴状态 -->
         <div class="pt-2 border-t border-slate-100">
           <label class="block text-slate-600 font-medium mb-1">保单状态</label>
-          <div class="flex items-center space-x-5 pt-1">
+          <div class="flex flex-wrap items-center gap-3 pt-1">
             <label class="inline-flex items-center"><input type="radio" value="active" v-model="formData.status" class="text-sky-600" /><span class="ml-2 font-medium">正常在保扣费中</span></label>
             <label class="inline-flex items-center"><input type="radio" value="stopped" v-model="formData.status" class="text-rose-600" /><span class="ml-2 text-slate-500">已停保/已退保</span></label>
             
             <div v-if="formData.status === 'stopped'" class="inline-flex items-center space-x-1 ml-4 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-100">
-              <span class="text-[11px] text-rose-700">停缴年份:</span>
+              <span class="text-xs text-rose-700">停缴年份:</span>
               <input type="number" v-model.number="formData.stopYear" placeholder="如 2023" class="w-16 bg-white border border-rose-200 rounded px-1.5 py-0.5 text-xs text-center" />
             </div>
           </div>
@@ -397,14 +397,14 @@
       </div>
 
       <!-- 底部操作按钮 -->
-      <div class="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+      <div class="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0 [&_button]:min-h-11">
         <button v-if="!isNew" @click="$emit('delete', formData.id)" class="text-rose-600 hover:text-rose-800 text-xs font-medium py-1.5 px-2 rounded-lg hover:bg-rose-50 transition">
           <i class="fa-regular fa-trash-can mr-1"></i>删除
         </button>
         <div v-else></div>
         <div class="flex items-center space-x-2">
           <button @click="$emit('update:show', false)" class="px-3.5 sm:px-4 py-2 bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-700 rounded-xl text-xs font-semibold transition">取消</button>
-          <button @click="$emit('save')" class="px-4 sm:px-5 py-2 bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white rounded-xl text-xs font-semibold shadow-sm transition">确认保存</button>
+          <button @click="$emit('save')" class="px-4 sm:px-5 py-2 bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white rounded-xl text-xs font-semibold shadow-sm transition">确认保存</button>
         </div>
       </div>
     </div>

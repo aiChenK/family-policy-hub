@@ -2,13 +2,13 @@
   <Teleport to="body">
     <div
       v-if="previewState.show && currentAttachment"
-      class="fixed inset-0 z-[90] bg-slate-950/90 backdrop-blur-sm flex flex-col select-none"
+      class="fixed inset-0 z-[90] bg-slate-950 pt-safe pb-safe flex flex-col select-none"
       role="dialog"
       aria-modal="true"
       :aria-label="currentAttachment.name || '附件预览'"
     >
       <!-- 顶部固定工具栏 -->
-      <header class="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 text-white">
+      <header class="shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 sm:px-5 py-2 grid grid-cols-[minmax(0,1fr)_auto_auto] sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 text-white">
         <!-- 左侧文件标识与名称 -->
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
           <div
@@ -18,10 +18,10 @@
             <i class="fa-regular text-base" :class="detectedType === 'pdf' ? 'fa-file-pdf' : 'fa-file-image'"></i>
           </div>
           <div class="min-w-0">
-            <h3 class="text-xs sm:text-sm font-semibold text-slate-100 truncate" :title="currentAttachment.name">
+            <h3 class="text-sm font-semibold text-slate-100 truncate" :title="currentAttachment.name">
               {{ currentAttachment.name || '保单附件预览' }}
             </h3>
-            <div class="flex items-center gap-2 text-[10px] sm:text-[11px] text-slate-400">
+            <div class="flex items-center gap-2 text-xs text-slate-300 flex-wrap">
               <span v-if="detectedType === 'pdf' && totalPages > 0">共 {{ totalPages }} 页</span>
               <span v-if="currentAttachment.size">{{ formatSize(currentAttachment.size) }}</span>
               <span v-if="previewState.attachments.length > 1" class="text-sky-400 font-medium">
@@ -32,17 +32,17 @@
         </div>
 
         <!-- 右侧缩放、下载与关闭按钮 -->
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div class="contents">
           <!-- 缩放控制（PDF 或图片加载成功后展示） -->
           <div
             v-if="!loading && !errorMessage && (detectedType === 'pdf' || detectedType === 'image')"
-            class="flex items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-xs"
+            class="row-start-2 col-span-3 sm:row-auto sm:col-span-1 flex justify-center items-center bg-slate-800 border border-slate-700 rounded-lg p-0.5 text-xs"
           >
             <button
               type="button"
               @click="adjustZoom(-0.25)"
               :disabled="zoom <= 0.5"
-              class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-slate-700 disabled:opacity-35 transition cursor-pointer"
+              class="size-11 sm:size-9 flex items-center justify-center rounded-md hover:bg-slate-700 disabled:opacity-35 transition cursor-pointer"
               title="缩小"
             >
               <i class="fa-solid fa-minus text-[10px]"></i>
@@ -50,7 +50,7 @@
             <button
               type="button"
               @click="resetZoom"
-              class="px-1.5 sm:px-2 h-7 flex items-center justify-center font-mono text-[11px] text-slate-200 hover:bg-slate-700 rounded-md transition cursor-pointer"
+              class="px-4 h-11 sm:h-9 flex items-center justify-center font-mono text-[11px] text-slate-200 hover:bg-slate-700 rounded-md transition cursor-pointer"
               title="重置为适合屏幕宽度"
             >
               {{ Math.round(zoom * 100) }}%
@@ -59,7 +59,7 @@
               type="button"
               @click="adjustZoom(0.25)"
               :disabled="zoom >= 2.5"
-              class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-slate-700 disabled:opacity-35 transition cursor-pointer"
+              class="size-11 sm:size-9 flex items-center justify-center rounded-md hover:bg-slate-700 disabled:opacity-35 transition cursor-pointer"
               title="放大"
             >
               <i class="fa-solid fa-plus text-[10px]"></i>
@@ -70,7 +70,7 @@
           <a
             :href="downloadUrl"
             :download="currentAttachment.name || 'attachment'"
-            class="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 h-8 rounded-lg bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+            class="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 h-11 sm:h-9 rounded-lg bg-sky-700 hover:bg-sky-500 active:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
             title="下载原始文件到本地"
           >
             <i class="fa-solid fa-download text-[11px]"></i>
@@ -81,7 +81,7 @@
           <button
             type="button"
             @click="closeAttachmentPreview"
-            class="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer"
+            class="size-11 sm:size-9 flex items-center justify-center rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition cursor-pointer"
             title="关闭预览 (Esc)"
           >
             <i class="fa-solid fa-xmark text-base"></i>
@@ -99,7 +99,7 @@
           :key="att.id || att.storedName || idx"
           type="button"
           @click="selectAttachmentIndex(idx)"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer shrink-0 border"
+          class="inline-flex items-center gap-1.5 px-3 min-h-10 rounded-lg text-xs font-medium whitespace-nowrap transition cursor-pointer shrink-0 border"
           :class="idx === previewState.currentIndex
             ? 'bg-sky-600/25 border-sky-500/60 text-sky-200'
             : 'bg-slate-800/70 border-slate-700/70 text-slate-400 hover:text-slate-200 hover:bg-slate-800'"
@@ -204,7 +204,7 @@
       <!-- PDF 底部浮动页码指示器 -->
       <div
         v-if="!loading && !errorMessage && detectedType === 'pdf' && totalPages > 1"
-        class="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-slate-900/85 border border-slate-700/80 text-slate-200 text-[11px] font-mono shadow-lg backdrop-blur-xs"
+        class="pointer-events-none fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-10 px-3 py-1 rounded-full bg-slate-900/85 border border-slate-700/80 text-slate-200 text-[11px] font-mono shadow-lg backdrop-blur-xs"
       >
         第 {{ currentPage }} / {{ totalPages }} 页
       </div>

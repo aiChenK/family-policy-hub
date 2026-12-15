@@ -1,6 +1,6 @@
 <template>
   <div v-if="policy" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden border border-slate-100 animate-in fade-in zoom-in-95 duration-150 max-h-[94vh] sm:max-h-[92vh] flex flex-col">
+    <div class="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden border border-slate-100 max-h-[94dvh] sm:max-h-[92dvh] [&_button]:min-h-10 [&_a]:min-h-10 flex flex-col">
       <!-- 弹窗头部 -->
       <div class="p-4 sm:p-6 bg-slate-50 border-b border-slate-100 flex justify-between items-start shrink-0">
         <div>
@@ -13,7 +13,7 @@
               <span>家庭多人单</span>
             </span>
             <span v-if="policy.status === 'active'" class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-xs font-medium border border-emerald-200/60">
-              <i class="fa-solid fa-shield-check mr-1"></i>在保正常
+              <i class="fa-solid fa-shield-halved mr-1"></i>在保正常
             </span>
             <span v-else class="text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full text-xs font-medium">
               已停保
@@ -31,25 +31,25 @@
             <span v-if="policy.applicant">· 投保人：{{ policy.applicant }}</span>
           </div>
         </div>
-        <button @click="$emit('close')" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+        <button @click="$emit('close')" aria-label="关闭保单详情" class="size-11 shrink-0 text-slate-600 rounded-lg">
           <i class="fa-solid fa-xmark text-lg"></i>
         </button>
       </div>
 
       <!-- 核心内容 -->
-      <div class="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto custom-scrollbar flex-1">
+      <div class="p-4 sm:p-6 space-y-4 text-sm overflow-y-auto break-words custom-scrollbar flex-1">
         <!-- 保单号醒目横幅 (带复制) -->
-        <div class="p-3 bg-sky-50/60 rounded-xl border border-sky-100 flex items-center justify-between">
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap gap-2 items-center justify-between">
           <div class="flex items-center space-x-2">
             <i class="fa-solid fa-id-card text-sky-600 text-sm"></i>
             <div>
-              <span class="text-slate-400 text-[10px] block">保单合同编号 (理赔报案/客服查询)</span>
-              <strong class="font-mono text-slate-800 text-xs select-all">{{ policy.policyNo || '未录入保单号' }}</strong>
+              <span class="text-slate-500 text-xs block">保单合同编号</span>
+              <strong class="font-mono break-all text-slate-800 text-sm select-all">{{ policy.policyNo || '未录入保单号' }}</strong>
             </div>
           </div>
           <div class="flex items-center space-x-2">
             <a
-              v-if="policy.company"
+              v-if="getCompanyPhone(policy.company, phoneConfig)"
               :href="'tel:' + getCompanyPhone(policy.company, phoneConfig)"
               class="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg border border-emerald-200 text-xs font-medium transition flex items-center space-x-1"
               :title="'官方客服/报案电话: ' + getCompanyPhone(policy.company, phoneConfig)"
@@ -59,11 +59,11 @@
             </a>
             <button
               v-if="policy.policyNo"
-              @click="copyPolicyNo(policy.policyNo)"
+              @click="copyText(policy.policyNo, policy.id)"
               class="px-2.5 py-1 bg-white hover:bg-sky-50 text-sky-700 rounded-lg border border-sky-200 text-xs font-medium transition flex items-center space-x-1"
             >
-              <i :class="copied ? 'fa-solid fa-check text-emerald-600' : 'fa-regular fa-copy'"></i>
-              <span>{{ copied ? '已复制' : '复制' }}</span>
+              <i :class="copiedId === policy.id ? 'fa-solid fa-check text-emerald-600' : 'fa-regular fa-copy'"></i>
+              <span>{{ copiedId === policy.id ? '已复制' : '复制' }}</span>
             </button>
           </div>
         </div>
@@ -71,21 +71,21 @@
         <!-- 关键利益指标网格 -->
         <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
           <div>
-            <span class="text-slate-400">保障额度/计划：</span>
+            <span class="text-slate-500">保障额度/计划：</span>
             <strong class="text-slate-800 font-bold ml-1">{{ policy.amount || '-' }}</strong>
           </div>
           <div>
-            <span class="text-slate-400">保障期限：</span>
+            <span class="text-slate-500">保障期限：</span>
             <strong class="text-slate-800 ml-1">{{ policy.coveragePeriod || '终身' }}</strong>
           </div>
           <div>
-            <span class="text-slate-400">应缴保费：</span>
+            <span class="text-slate-500">应缴保费：</span>
             <strong class="text-slate-900 font-bold text-sm ml-1">¥{{ formatMoney(policy.premium) }}</strong>
-            <span class="text-[10px] text-slate-400 ml-1">({{ policy.paymentFrequency || '年缴' }})</span>
+            <span class="text-xs text-slate-500 ml-1">({{ policy.paymentFrequency || '年缴' }})</span>
             <button
               type="button"
               @click="$emit('view-payments', policy)"
-              class="ml-2 text-[10px] text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100/80 px-1.5 py-0.5 rounded font-medium transition inline-flex items-center gap-0.5 cursor-pointer border border-emerald-200/60"
+              class="ml-2 text-xs text-emerald-700 hover:text-emerald-900 bg-emerald-50 hover:bg-emerald-100/80 px-1.5 py-0.5 rounded font-medium transition inline-flex items-center gap-0.5 cursor-pointer border border-emerald-200/60"
               title="查看该保单缴费流水与排期"
             >
               <i class="fa-solid fa-receipt text-[9px] text-emerald-600"></i>
@@ -93,11 +93,11 @@
             </button>
           </div>
           <div>
-            <span class="text-slate-400">缴费年限与排期：</span>
+            <span class="text-slate-500">缴费年限与排期：</span>
             <span class="text-slate-700 font-medium ml-1">共 {{ policy.paymentYears }} 年 (每年 {{ policy.paymentMonthDay }} 缴)</span>
           </div>
           <div v-if="policy.paymentAccount" class="col-span-2">
-            <span class="text-slate-400">自动扣费银行/渠道：</span>
+            <span class="text-slate-500">自动扣费银行/渠道：</span>
             <span class="text-slate-800 font-medium ml-1"><i class="fa-regular fa-credit-card text-sky-600 mr-1"></i>{{ policy.paymentAccount }}</span>
           </div>
           <div v-if="policy.isFamilyPolicy" class="col-span-2 p-2 bg-purple-50/70 rounded-lg border border-purple-100 flex items-center justify-between text-xs">
@@ -108,11 +108,11 @@
           </div>
           <div class="col-span-2 pt-2 border-t border-slate-200/60 flex flex-wrap justify-between gap-2 items-center">
             <div>
-              <span class="text-slate-400">保障起止：</span>
+              <span class="text-slate-500">保障起止：</span>
               <span class="text-slate-700 font-mono font-medium ml-1">{{ policy.startDate }} ~ {{ policy.endDate }}</span>
             </div>
             <div v-if="policy.beneficiary">
-              <span class="text-slate-400">身故受益人：</span>
+              <span class="text-slate-500">身故受益人：</span>
               <span class="text-slate-700 font-medium ml-1">{{ policy.beneficiary }}</span>
             </div>
           </div>
@@ -128,17 +128,17 @@
         </div>
 
         <!-- 期间与渠道 -->
-        <div v-if="policy.waitingPeriod || policy.gracePeriod || policy.salesChannel" class="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-[11px]">
+        <div v-if="policy.waitingPeriod || policy.gracePeriod || policy.salesChannel" class="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100 text-xs">
           <div v-if="policy.waitingPeriod">
-            <span class="text-slate-400">等待期：</span>
+            <span class="text-slate-500">等待期：</span>
             <span class="text-slate-700 font-medium">{{ policy.waitingPeriod }}</span>
           </div>
           <div v-if="policy.gracePeriod">
-            <span class="text-slate-400">宽限期：</span>
+            <span class="text-slate-500">宽限期：</span>
             <span class="text-slate-700 font-medium">{{ policy.gracePeriod }}</span>
           </div>
           <div v-if="policy.salesChannel" class="col-span-2">
-            <span class="text-slate-400">投保渠道/服务人：</span>
+            <span class="text-slate-500">投保渠道/服务人：</span>
             <span class="text-slate-700 font-medium">{{ policy.salesChannel }}</span>
           </div>
         </div>
@@ -160,7 +160,7 @@
                 <i class="fa-regular fa-file-image text-sky-500 text-lg" v-else></i>
                 <div class="truncate">
                   <span class="font-medium text-slate-800 block truncate" :title="att.name">{{ att.name }}</span>
-                  <span class="text-[10px] text-slate-400">{{ formatSize(att.size) }} · {{ att.uploadedAt || '已归档' }}</span>
+                  <span class="text-xs text-slate-500">{{ formatSize(att.size) }} · {{ att.uploadedAt || '已归档' }}</span>
                 </div>
               </div>
               <button
@@ -210,7 +210,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { usePolicyNumberCopy } from '../composables/usePolicyNumberCopy.js';
 import { formatMoney, getTypeBadgeClass, getCompanyPhone } from '../utils/helpers.js';
 import { openAttachmentPreview } from '../composables/useAttachmentPreview.js';
 
@@ -227,17 +227,7 @@ defineProps({
 
 defineEmits(['close', 'view-payments']);
 
-const copied = ref(false);
-
-function copyPolicyNo(no) {
-  if (!no) return;
-  navigator.clipboard.writeText(no).then(() => {
-    copied.value = true;
-    setTimeout(() => {
-      copied.value = false;
-    }, 2000);
-  }).catch(() => {});
-}
+const { copiedId, copyText } = usePolicyNumberCopy();
 
 function formatSize(bytes) {
   if (!bytes) return '未知大小';

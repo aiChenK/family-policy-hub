@@ -70,6 +70,7 @@ let toastTimer = null;
 const showToast = (msg, type = 'success') => {
   toast.value = { show: true, message: msg, type };
   if (toastTimer) clearTimeout(toastTimer);
+  if (type === 'error') return;
   toastTimer = setTimeout(() => {
     toast.value.show = false;
   }, 3500);
@@ -133,13 +134,13 @@ export function useAppData() {
     try {
       data.value.insurancePhones = phoneConfig.value;
       await AppApi.saveData(data.value);
-      showToast('数据已成功保存并原子落盘至本地文件！');
+      showToast('已保存');
       isApiConnected.value = true;
     } catch (e) {
       if (e.message === 'UNAUTHORIZED') {
         showToast('访问凭据已失效，请重新解锁', 'error');
       } else {
-        showToast('已保存至本地缓存 (离线模式)', 'success');
+        showToast('离线中，仅保存在此设备', 'info');
       }
     } finally {
       saving.value = false;

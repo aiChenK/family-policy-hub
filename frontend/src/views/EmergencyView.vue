@@ -1,39 +1,17 @@
 <template>
   <section class="space-y-4 sm:space-y-6">
-    <div class="bg-rose-500 rounded-2xl p-4 sm:p-6 text-white shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-3.5">
-      <div>
-        <div class="flex items-center space-x-2">
-          <i class="fa-solid fa-kit-medical text-xl sm:text-2xl"></i>
-          <h3 class="text-base sm:text-lg font-bold">就医与意外理赔应急向导</h3>
-        </div>
-        <p class="text-rose-100 text-xs mt-1 leading-relaxed">
-          当家人生病就医或发生意外时，快速检索对应成员可报销的医疗险/意外险保单，查看免赔额、报销范围及客服报案电话。
-        </p>
+    <div class="p-4 sm:p-6 rounded-2xl bg-white border border-slate-200">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="text-lg font-semibold"><i class="fa-solid fa-kit-medical text-rose-700 mr-2"></i>就医应急卡</h2>
+        <button @click="$emit('open-phones')" class="px-3 min-h-10 rounded-lg bg-slate-100 text-slate-700 text-sm">管理电话</button>
       </div>
-      <!-- 右侧：管理电话配置与选择成员切换 -->
-      <div class="flex items-center gap-2 flex-wrap w-full md:w-auto justify-between md:justify-end">
-        <button
-          type="button"
-          @click="$emit('open-phones')"
-          class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-700 text-white text-xs font-medium transition border border-rose-400/50 flex items-center space-x-1.5 shadow-sm shrink-0 cursor-pointer"
-          title="管理各保司报案电话与匹配规则"
-        >
-          <i class="fa-solid fa-phone-volume"></i>
-          <span>管理电话</span>
+      <p class="text-sm text-slate-600 mb-3">选择家人，查看保单、报案电话和理赔说明</p>
+      <div class="flex flex-wrap gap-2">
+        <button v-for="m in members" :key="m" @click="selectedMember = m" :aria-pressed="selectedMember === m"
+          class="min-h-11 px-4 rounded-lg text-sm font-medium"
+          :class="selectedMember === m ? 'bg-sky-800 text-white' : 'bg-slate-100 text-slate-700'">
+          {{ m }}
         </button>
-
-        <!-- 成员快速横滑切换栏 -->
-        <div class="flex items-center space-x-1 bg-rose-600 p-1 rounded-xl overflow-x-auto no-scrollbar py-1">
-          <button
-            v-for="m in members"
-            :key="m"
-            @click="selectedMember = m"
-            :class="selectedMember === m ? 'bg-white text-rose-700 shadow-sm font-bold' : 'text-white hover:bg-rose-500'"
-            class="px-2.5 sm:px-3 py-1 rounded-lg text-xs transition shrink-0 cursor-pointer"
-          >
-            {{ m }}
-          </button>
-        </div>
       </div>
     </div>
 
@@ -50,11 +28,11 @@
               <span class="px-2.5 py-0.5 rounded-full text-xs font-bold" :class="getTypeBadgeClass(pol.type)">
                 {{ pol.type }}
               </span>
-              <span v-if="pol.isFamilyPolicy" class="text-[11px] text-purple-700 bg-purple-50 border border-purple-200/80 px-2 py-0.5 rounded font-medium flex items-center gap-1">
+              <span v-if="pol.isFamilyPolicy" class="text-xs text-purple-700 bg-purple-50 border border-purple-200/80 px-2 py-0.5 rounded font-medium flex items-center gap-1">
                 <i class="fa-solid fa-people-roof text-purple-600"></i>
                 <span>家庭共享</span>
               </span>
-              <span v-if="pol.applicant && (pol.applicant !== pol.member || pol.isFamilyPolicy)" class="text-[11px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+              <span v-if="pol.applicant && (pol.applicant !== pol.member || pol.isFamilyPolicy)" class="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
                 投保人: {{ pol.applicant }}
               </span>
             </div>
@@ -69,14 +47,14 @@
           <a
             v-if="getCompanyPhone(pol.company, phoneConfig)"
             :href="'tel:' + getCompanyPhone(pol.company, phoneConfig)"
-            class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-xs flex items-center justify-center space-x-1.5 transition border border-emerald-200 shrink-0"
+            class="w-full sm:w-auto px-4 min-h-12 rounded-lg bg-sky-800 hover:bg-sky-900 text-white font-semibold text-base flex items-center justify-center space-x-1.5 transition border border-emerald-200 shrink-0"
           >
             <i class="fa-solid fa-phone"></i>
-            <span>报案热线: {{ getCompanyPhone(pol.company, phoneConfig) }}</span>
+            <span>报案热线　{{ getCompanyPhone(pol.company, phoneConfig) }}</span>
           </a>
           <span
             v-else
-            class="w-full sm:w-auto px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-400 text-[11px] shrink-0 text-center sm:text-left"
+            class="w-full sm:w-auto px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-500 text-xs shrink-0 text-center sm:text-left"
             title="未配置该承保公司报案电话，可在上方点击【管理电话配置】补充"
           >
             未配置电话
@@ -85,15 +63,15 @@
 
         <!-- 保单号快速查验与复制 -->
         <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between text-xs">
-          <div class="truncate">
-            <span class="text-slate-400 text-[10px]">保单编号：</span>
+          <div class="break-all text-sm">
+            <span class="text-slate-500 text-xs">保单编号：</span>
             <span class="font-mono font-bold text-slate-800 select-all">{{ pol.policyNo || '未登记合同号' }}</span>
           </div>
           <button
             v-if="pol.policyNo"
             type="button"
             @click="copyText(pol.policyNo, pol.id)"
-            class="px-2 py-0.5 bg-white text-sky-700 hover:bg-sky-50 border border-slate-200 rounded text-[11px] font-medium transition shrink-0 ml-2"
+            class="px-3 min-h-11 bg-white text-sky-800 hover:bg-sky-50 border border-slate-200 rounded text-xs font-medium transition shrink-0 ml-2"
           >
             <i :class="copiedId === pol.id ? 'fa-solid fa-check text-emerald-600' : 'fa-regular fa-copy'"></i>
             <span>{{ copiedId === pol.id ? '已复制' : '复制' }}</span>
@@ -101,7 +79,7 @@
         </div>
 
         <!-- 除外特别约定 (就医就诊防踩坑) -->
-        <div v-if="pol.exclusions" class="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
+        <div v-if="pol.exclusions" class="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-sm">
           <div class="font-bold flex items-center space-x-1 mb-0.5">
             <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
             <span>除外责任提醒（就诊注意）：</span>
@@ -110,7 +88,7 @@
         </div>
 
         <!-- 保障明细与报销说明 -->
-        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 text-xs text-slate-700 space-y-1">
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-100 text-sm text-slate-700 space-y-1">
           <div class="font-semibold text-slate-900 flex items-center">
             <i class="fa-solid fa-circle-info text-sky-600 mr-1.5"></i>
             <span>报销责任与理赔范围：</span>
@@ -126,21 +104,22 @@
         </div>
 
         <!-- 理赔必备材料提醒 -->
-        <div class="pt-2 text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-100">
+        <div class="pt-2 text-xs text-slate-500 flex items-center justify-between border-t border-slate-100">
           <span>就医提醒：保留发票原件、费用总清单、出院小结</span>
-          <span class="text-emerald-600 font-medium"><i class="fa-solid fa-shield-check mr-1"></i>有效保障中</span>
+          <span class="text-emerald-600 font-medium"><i class="fa-solid fa-shield-halved mr-1"></i>有效保障中</span>
         </div>
       </div>
     </div>
 
-    <div v-if="emergencyPolicies.length === 0" class="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400">
+    <div v-if="emergencyPolicies.length === 0" class="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-500">
       <i class="fa-solid fa-notes-medical text-4xl mb-3 text-slate-300"></i>
-      <p class="text-sm">该成员暂无生效中的医疗险或意外险保单记录</p>
+      <p class="text-sm">该成员暂无生效中的医疗险、意外险或重疾险</p>
     </div>
   </section>
 </template>
 
 <script setup>
+import { usePolicyNumberCopy } from '../composables/usePolicyNumberCopy.js';
 import { ref, computed } from 'vue';
 import { getTypeBadgeClass, getCompanyPhone } from '../utils/helpers.js';
 
@@ -154,17 +133,7 @@ const props = defineProps({
 const emit = defineEmits(['open-phones']);
 
 const selectedMember = ref(props.defaultMember || props.members[0] || '');
-const copiedId = ref(null);
-
-function copyText(text, id) {
-  if (!text) return;
-  navigator.clipboard.writeText(text).then(() => {
-    copiedId.value = id;
-    setTimeout(() => {
-      copiedId.value = null;
-    }, 2000);
-  }).catch(() => {});
-}
+const { copiedId, copyText } = usePolicyNumberCopy();
 
 const emergencyPolicies = computed(() => {
   return (props.activePolicies || []).filter(p => {

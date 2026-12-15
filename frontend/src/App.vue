@@ -1,5 +1,5 @@
 <template>
-  <div class="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+  <div class="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
     <!-- 0. 访问安全保护遮罩层 (全屏拦截未认证访问) -->
     <AuthLock
       v-if="authState?.required && !authState?.authenticated"
@@ -36,7 +36,7 @@
       />
 
       <!-- 主视图路由容器 -->
-      <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 md:pb-8">
+      <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
         <!-- Tab 1: 保障总览 -->
         <DashboardView
           v-if="currentTab === 'dashboard'"
@@ -140,7 +140,7 @@
       </main>
 
       <!-- 全局浮动操作提示与 Toast -->
-      <ToastAlert :toast="toast" />
+      <ToastAlert :toast="toast" @close="toast.show = false" />
 
       <!-- 保单详情查看模态框 -->
       <PolicyDetailModal
@@ -230,16 +230,16 @@
 
     <!-- 2. 系统就绪加载中兜底骨架（避免未命中分支导致的空白） -->
     <div v-else class="flex-1 flex flex-col items-center justify-center py-32 text-slate-400">
-      <div class="w-9 h-9 border-3 border-sky-500/20 border-t-sky-600 rounded-full animate-spin mb-3"></div>
+      <div class="w-9 h-9 border-4 border-sky-500/20 border-t-sky-600 rounded-full animate-spin mb-3"></div>
       <p class="text-xs font-medium text-slate-500">正在载入家庭保险资产...</p>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
-import { getTodayStr } from './utils/helpers.js';
-import { PaymentScheduleEngine, extractVehicleInsuranceRecords } from './utils/payment-schedule.js';
+import { ref, computed, onMounted, watch } from 'vue';
+import { getActivePolicy, needsRenewal } from './utils/vehicle-helpers.js';
+import { PaymentScheduleEngine } from './utils/payment-schedule.js';
 
 // 组合式函数引入
 import { useAppData } from './composables/useAppData.js';
@@ -272,6 +272,7 @@ import VehiclesView from './views/VehiclesView.vue';
 
 // 1. 全局交互与弹窗挂载状态
 const currentTab = ref('dashboard');
+watch(currentTab, () => window.scrollTo(0, 0), { flush: 'post' });
 const showCleanerModal = ref(false);
 const showPhoneModal = ref(false);
 const showMemberModal = ref(false);
@@ -309,7 +310,7 @@ const {
 
 function handleAiSettingsSaved() {
   refreshAiSettings();
-  showToast('AI 识单引擎配置已成功保存！');
+  showToast('识单设置已保存');
 }
 
 // 3. 全局鉴权管理与安全拦截
@@ -344,10 +345,11 @@ const stoppedPolicies = computed(() => (data.value.policies || []).filter(p => p
 
 const coveredMembersCount = computed(() => {
   const set = new Set();
-  (activePolicies.value || []).forEach(p => {
-    if (p.member) set.add(p.member);
+  activePolicies.value.forEach(p => {
+    const insured = p.isFamilyPolicy && Array.isArray(p.insuredMembers) && p.insuredMembers.length ? p.insuredMembers : [p.member];
+    insured.forEach(name => set.add(name));
   });
-  return set.size;
+  return (data.value.members || []).filter(name => set.has(name)).length;
 });
 
 const isAllCovered = computed(() => {
@@ -355,44 +357,16 @@ const isAllCovered = computed(() => {
   return total > 0 && coveredMembersCount.value >= total;
 });
 
-// 辅助函数：获取车辆最新一期或在保保单
-function getVehicleActivePolicy(v) {
-  if (!v) return null;
-  const records = extractVehicleInsuranceRecords(v);
-  if (records.length === 0) return null;
-  const today = getTodayStr();
-  const unexpired = records.filter(r => {
-    if (r.endDate) return r.endDate >= today;
-    return Number(r.year) >= new Date().getFullYear();
-  });
-  if (unexpired.length === 0) return records[0];
-  const running = unexpired.find(r => r.startDate && r.startDate <= today && r.endDate >= today);
-  return running || unexpired[0];
-}
-
 // 纯人身商业险年度在缴保费
 const lifeAnnualPremium = computed(() => {
   return activePolicies.value.reduce((sum, p) => sum + (Number(p.premium) || 0), 0);
 });
 
-// 纯车辆车险最新年度保费
-const vehicleAnnualPremium = computed(() => {
-  return (data.value.vehicles || []).reduce((sum, v) => {
-    const active = getVehicleActivePolicy(v);
-    if (active) {
-      return sum + Number(active.totalPremium || 0);
-    }
-    const comm = Number(v.commercialInsurance?.premium || 0);
-    const comp = Number(v.compulsoryInsurance?.premium || 0);
-    const tax = Number(v.compulsoryInsurance?.tax || 0);
-    return sum + comm + comp + tax;
-  }, 0);
-});
-
-// 在保/有保单爱车数量
-const activeVehiclesCount = computed(() => {
-  return (data.value.vehicles || []).filter(v => !!getVehicleActivePolicy(v)).length;
-});
+const insuredVehicles = computed(() => (data.value.vehicles || []).map(getActivePolicy).filter(Boolean));
+const vehicleAnnualPremium = computed(() =>
+  insuredVehicles.value.reduce((sum, policy) => sum + policy.totalPremium, 0)
+);
+const activeVehiclesCount = computed(() => insuredVehicles.value.length);
 
 // 全家年度保费总支出（双轨汇总）
 const totalAnnualPremium = computed(() => {
@@ -439,17 +413,7 @@ const upcomingAmount = computed(() => upcomingRecords.value.reduce((sum, s) => s
 const pendingDueCount = unpaidCount;
 const pendingDueAmount = unpaidAmount;
 
-const vehiclesExpiringCount = computed(() => {
-  const today = new Date(getTodayStr());
-  return (data.value.vehicles || []).filter(v => {
-    const records = extractVehicleInsuranceRecords(v);
-    const end = (records.length > 0 && records[0].endDate) || v.commercialInsurance?.endDate || v.compulsoryInsurance?.endDate;
-    if (!end) return false;
-    const endDate = new Date(end);
-    const diffDays = Math.ceil((endDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    return diffDays <= 30;
-  }).length;
-});
+const vehiclesExpiringCount = computed(() => (data.value.vehicles || []).filter(needsRenewal).length);
 
 const calendarGroups = computed(() => {
   return PaymentScheduleEngine.generateCalendarGroups(activePolicies.value, data.value.paymentRecords, new Date(), data.value.vehicles || []);
@@ -466,7 +430,7 @@ const tabs = computed(() => [
       ? `${vehiclesExpiringCount.value} 辆需续保`
       : (data.value.vehicles && data.value.vehicles.length > 0 ? `${data.value.vehicles.length} 辆` : null),
     badgeClass: vehiclesExpiringCount.value > 0
-      ? 'bg-amber-500 text-white font-bold animate-pulse'
+      ? 'bg-amber-500 text-white font-bold'
       : 'bg-slate-100 text-slate-600'
   },
   {
@@ -474,7 +438,7 @@ const tabs = computed(() => [
     name: '缴费台账',
     icon: 'fa-solid fa-receipt',
     badge: unpaidCount.value > 0 ? `${unpaidCount.value} 笔异常` : null,
-    badgeClass: 'bg-rose-500 text-white font-bold animate-pulse'
+    badgeClass: 'bg-rose-500 text-white font-bold'
   },
   { id: 'calendar', name: '缴费日历', icon: 'fa-solid fa-calendar-days' },
   { id: 'emergency', name: '就医应急卡', icon: 'fa-solid fa-kit-medical' }

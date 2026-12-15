@@ -1,86 +1,26 @@
 <template>
-  <div class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] md:hidden pb-safe mobile-tab-bar select-none">
-    <!-- 主底栏网格 -->
-    <div class="grid grid-cols-5 h-14 items-center px-1">
-      <!-- 1. 概览 -->
-      <button
-        type="button"
-        @click="selectTab('dashboard')"
-        class="flex flex-col items-center justify-center h-full relative transition-all active:scale-95"
-        :class="currentTab === 'dashboard' ? 'text-sky-600 font-bold' : 'text-slate-400 hover:text-slate-600'"
-      >
-        <div class="relative">
-          <i class="fa-solid fa-shield-halved text-lg"></i>
-          <span
-            v-if="unpaidCount > 0 || vehiclesExpiringCount > 0"
-            class="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-rose-500 animate-pulse"
-          ></span>
-        </div>
-        <span class="text-[10px] mt-0.5 tracking-tight">概览</span>
-      </button>
-
-      <!-- 2. 保单 -->
-      <button
-        type="button"
-        @click="selectTab('policies')"
-        class="flex flex-col items-center justify-center h-full relative transition-all active:scale-95"
-        :class="currentTab === 'policies' ? 'text-sky-600 font-bold' : 'text-slate-400 hover:text-slate-600'"
-      >
-        <div class="relative">
-          <i class="fa-solid fa-file-shield text-lg"></i>
-        </div>
-        <span class="text-[10px] mt-0.5 tracking-tight">保单</span>
-      </button>
-
-      <!-- 3. 爱车 -->
-      <button
-        type="button"
-        @click="selectTab('vehicles')"
-        class="flex flex-col items-center justify-center h-full relative transition-all active:scale-95"
-        :class="currentTab === 'vehicles' ? 'text-sky-600 font-bold' : 'text-slate-400 hover:text-slate-600'"
-      >
-        <div class="relative">
-          <i class="fa-solid fa-car-rear text-lg"></i>
-          <span
-            v-if="vehiclesExpiringCount > 0"
-            class="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-amber-500"
-          ></span>
-        </div>
-        <span class="text-[10px] mt-0.5 tracking-tight">爱车</span>
-      </button>
-
-      <!-- 4. 台账 -->
-      <button
-        type="button"
-        @click="selectTab('payments')"
-        class="flex flex-col items-center justify-center h-full relative transition-all active:scale-95"
-        :class="currentTab === 'payments' ? 'text-sky-600 font-bold' : 'text-slate-400 hover:text-slate-600'"
-      >
-        <div class="relative">
-          <i class="fa-solid fa-receipt text-lg"></i>
-          <span
-            v-if="unpaidCount > 0"
-            class="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-rose-500"
-          ></span>
-        </div>
-        <span class="text-[10px] mt-0.5 tracking-tight">台账</span>
-      </button>
-
-      <!-- 5. 应急 / 更多 -->
-      <button
-        type="button"
-        @click="toggleMoreSheet"
-        class="flex flex-col items-center justify-center h-full relative transition-all active:scale-95"
-        :class="isEmergencyOrCalendarActive ? 'text-rose-600 font-bold' : 'text-slate-400 hover:text-slate-600'"
-      >
-        <div class="relative">
-          <i :class="currentTab === 'emergency' ? 'fa-solid fa-kit-medical text-lg text-rose-600' : (currentTab === 'calendar' ? 'fa-solid fa-calendar-days text-lg text-sky-600' : 'fa-solid fa-grip text-lg')"></i>
-        </div>
-        <span class="text-[10px] mt-0.5 tracking-tight">
-          {{ currentTab === 'emergency' ? '应急卡' : (currentTab === 'calendar' ? '日历' : '更多') }}
-        </span>
-      </button>
-    </div>
+  <div class="md:hidden mobile-tab-bar select-none">
+    <nav aria-label="主导航" class="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 pb-safe">
+      <div class="grid grid-cols-5 h-16 text-xs font-medium">
+        <button v-for="tab in tabs" :key="tab.id" type="button" @click="selectTab(tab.id)"
+          :aria-current="currentTab === tab.id ? 'page' : undefined"
+          class="flex flex-col items-center justify-center gap-1 transition-colors"
+          :class="currentTab === tab.id ? 'text-sky-800 bg-sky-50' : 'text-slate-600'">
+          <span class="relative">
+            <i class="fa-solid text-lg" :class="tab.icon"></i>
+            <span v-if="tab.alert" class="absolute top-0 -right-1.5 size-2 rounded-full bg-rose-600" aria-label="有待处理事项"></span>
+          </span>
+          {{ tab.name }}
+        </button>
+        <button type="button" @click="toggleMoreSheet" :aria-expanded="showMoreSheet"
+          class="flex flex-col items-center justify-center gap-1"
+          :class="isEmergencyOrCalendarActive || showMoreSheet ? 'text-sky-800 bg-sky-50' : 'text-slate-600'">
+          <i class="fa-solid text-lg" :class="currentTab === 'calendar' ? 'fa-calendar-days' : 'fa-kit-medical'"></i>
+          应急·更多
+        </button>
+      </div>
+    </nav>
+    <div v-if="showMoreSheet" class="fixed inset-0 z-40 bg-slate-900/30" @click="showMoreSheet = false"></div>
 
     <!-- 更多功能底部快捷抽屉浮层 -->
     <transition
@@ -93,102 +33,96 @@
     >
       <div
         v-if="showMoreSheet"
-        class="fixed inset-x-0 bottom-14 z-50 bg-white/95 backdrop-blur-md rounded-t-3xl border-t border-slate-200/90 shadow-2xl p-4 space-y-3"
+        class="fixed inset-x-0 bottom-0 z-50 bg-white rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 max-h-[90dvh] overflow-y-auto overscroll-contain"
       >
         <div class="flex items-center justify-between pb-2 border-b border-slate-100">
-          <span class="text-xs font-bold text-slate-800">快捷服务与系统工具</span>
+          <span class="text-base font-semibold text-slate-800">应急与更多服务</span>
           <button
             @click="showMoreSheet = false"
-            class="text-slate-400 hover:text-slate-600 p-1 rounded-full text-xs"
+            aria-label="关闭菜单" class="text-slate-600 size-10 text-lg"
           >
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
 
-        <div class="grid grid-cols-3 gap-2.5 text-xs">
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
           <!-- 就医应急卡 -->
           <button
             @click="selectTab('emergency')"
-            class="flex flex-col items-center justify-center p-3 rounded-2xl border transition text-center"
+            class="flex flex-col items-center justify-center p-3 rounded-xl border transition text-center"
             :class="currentTab === 'emergency' ? 'bg-rose-50 border-rose-200 text-rose-700 font-bold' : 'bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700'"
           >
-            <div class="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-base mb-1.5 shadow-2xs">
+            <div class="text-rose-700 text-lg mb-1">
               <i class="fa-solid fa-kit-medical"></i>
             </div>
-            <span class="text-xs font-semibold">就医应急卡</span>
-            <span class="text-[10px] text-slate-400 mt-0.5">理赔与报案电话</span>
+            <span class="text-sm font-semibold">就医应急卡</span>
+            <span class="text-xs text-slate-600 mt-0.5">理赔与报案电话</span>
           </button>
 
           <!-- 缴费日历 -->
           <button
             @click="selectTab('calendar')"
-            class="flex flex-col items-center justify-center p-3 rounded-2xl border transition text-center"
+            class="flex flex-col items-center justify-center p-3 rounded-xl border transition text-center"
             :class="currentTab === 'calendar' ? 'bg-sky-50 border-sky-200 text-sky-700 font-bold' : 'bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700'"
           >
-            <div class="w-9 h-9 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center text-base mb-1.5 shadow-2xs">
+            <div class="text-slate-600 text-lg mb-1">
               <i class="fa-solid fa-calendar-days"></i>
             </div>
-            <span class="text-xs font-semibold">缴费日历</span>
-            <span class="text-[10px] text-slate-400 mt-0.5">按月排期统揽</span>
+            <span class="text-sm font-semibold">缴费日历</span>
+            <span class="text-xs text-slate-600 mt-0.5">按月查看缴费</span>
           </button>
 
           <!-- 保司电话配置 -->
           <button
             @click="triggerAction('open-phones')"
-            class="flex flex-col items-center justify-center p-3 rounded-2xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
+            class="flex flex-col items-center justify-center p-3 rounded-xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
           >
-            <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-base mb-1.5 shadow-2xs">
+            <div class="text-slate-600 text-lg mb-1">
               <i class="fa-solid fa-phone-volume"></i>
             </div>
-            <span class="text-xs font-semibold">保司热线</span>
-            <span class="text-[10px] text-slate-400 mt-0.5">报案电话管理</span>
+            <span class="text-sm font-semibold">保司热线</span>
+            <span class="text-xs text-slate-600 mt-0.5">报案电话管理</span>
           </button>
 
           <!-- 家庭成员档案 -->
           <button
             @click="triggerAction('open-members')"
-            class="flex flex-col items-center justify-center p-3 rounded-2xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
+            class="flex flex-col items-center justify-center p-3 rounded-xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
           >
-            <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-base mb-1.5 shadow-2xs">
+            <div class="text-slate-600 text-lg mb-1">
               <i class="fa-solid fa-users"></i>
             </div>
-            <span class="text-xs font-semibold">成员档案</span>
-            <span class="text-[10px] text-slate-400 mt-0.5">管理家庭资料</span>
+            <span class="text-sm font-semibold">成员档案</span>
+            <span class="text-xs text-slate-600 mt-0.5">管理家庭资料</span>
           </button>
 
           <!-- 企业主体资质 -->
           <button
             @click="triggerAction('open-companies')"
-            class="flex flex-col items-center justify-center p-3 rounded-2xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
+            class="flex flex-col items-center justify-center p-3 rounded-xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
           >
-            <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center text-base mb-1.5 shadow-2xs">
+            <div class="text-slate-600 text-lg mb-1">
               <i class="fa-solid fa-building"></i>
             </div>
-            <span class="text-xs font-semibold">企业资质</span>
-            <span class="text-[10px] text-slate-400 mt-0.5">公户车税号备查</span>
+            <span class="text-sm font-semibold">企业资质</span>
+            <span class="text-xs text-slate-600 mt-0.5">公户车税号备查</span>
           </button>
 
           <!-- 导出日历订阅 -->
           <button
             @click="triggerAction('export-ics')"
-            class="flex flex-col items-center justify-center p-3 rounded-2xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
+            class="flex flex-col items-center justify-center p-3 rounded-xl border bg-slate-50 hover:bg-slate-100 border-slate-200/60 text-slate-700 transition text-center"
           >
-            <div class="w-9 h-9 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center text-base mb-1.5 shadow-2xs">
+            <div class="text-slate-600 text-lg mb-1">
               <i class="fa-solid fa-calendar-check"></i>
             </div>
-            <span class="text-xs font-semibold">导出日历</span>
-            <span class="text-[10px] text-slate-400 mt-0.5">同步到手机系统</span>
+            <span class="text-sm font-semibold">导出日历</span>
+            <span class="text-xs text-slate-600 mt-0.5">人身险 .ics 文件</span>
           </button>
         </div>
       </div>
     </transition>
 
-    <!-- 遮罩背景点击关闭抽屉 -->
-    <div
-      v-if="showMoreSheet"
-      @click="showMoreSheet = false"
-      class="fixed inset-0 bg-slate-900/20 backdrop-blur-2xs z-45 md:hidden"
-    ></div>
   </div>
 </template>
 
@@ -209,6 +143,12 @@ const emit = defineEmits([
   'export-ics'
 ]);
 
+const tabs = computed(() => [
+  { id: 'dashboard', name: '概览', icon: 'fa-shield-halved', alert: props.unpaidCount || props.vehiclesExpiringCount },
+  { id: 'policies', name: '保单', icon: 'fa-file-shield' },
+  { id: 'vehicles', name: '爱车', icon: 'fa-car-rear', alert: props.vehiclesExpiringCount },
+  { id: 'payments', name: '台账', icon: 'fa-receipt', alert: props.unpaidCount }
+]);
 const showMoreSheet = ref(false);
 
 const isEmergencyOrCalendarActive = computed(() => {

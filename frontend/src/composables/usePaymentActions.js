@@ -91,7 +91,7 @@ export function usePaymentActions({ data, activePolicies, saveData, showToast })
   const handleExportIcs = () => {
     try {
       exportToICS(activePolicies.value);
-      showToast('日历订阅文件 (.ics) 导出成功，双击即可加入系统日历！');
+      showToast('已导出人身险日历，请在日历应用中导入');
     } catch (e) {
       showToast('导出日历失败: ' + e.message, 'error');
     }
@@ -104,7 +104,7 @@ export function usePaymentActions({ data, activePolicies, saveData, showToast })
     let { key, oldKey, policyId, year, paid, paidAmount, paidDate, note } = payload;
     
     // 若具备 policyId 与 year，自动校准为系统规范的标准 Key: p_{policyId}_{year}
-    if (policyId && year) {
+    if (!payload.isVehicle && policyId && year) {
       const standardKey = `p_${policyId}_${year}`;
       if (!key) {
         key = standardKey;

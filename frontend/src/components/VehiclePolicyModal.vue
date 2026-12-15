@@ -1,23 +1,23 @@
 <template>
   <Teleport to="body">
     <div v-if="show" class="fixed inset-0 top-0 left-0 right-0 bottom-0 z-[60] !m-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div class="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full shadow-2xl overflow-hidden border border-slate-100 max-h-[94vh] sm:max-h-[92vh] flex flex-col transition-all">
+      <div class="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full shadow-2xl overflow-hidden border border-slate-100 max-h-[94dvh] sm:max-h-[92dvh] flex flex-col transition-colors">
         <!-- 弹窗标题栏 -->
-        <div class="px-4 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-r from-sky-50 via-indigo-50/60 to-purple-50/40 border-b border-sky-100 flex justify-between items-center shrink-0">
+        <div class="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-b border-sky-100 flex justify-between items-center shrink-0">
           <div class="flex items-center space-x-2.5 sm:space-x-3">
-            <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-sky-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-sky-200 shrink-0">
+            <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-sky-800 text-white flex items-center justify-center shrink-0">
               <i class="fa-solid fa-file-contract text-sm sm:text-base"></i>
             </div>
             <div>
-              <div class="flex items-center space-x-2">
+              <div class="flex items-center flex-wrap gap-2">
                 <h3 class="text-sm sm:text-base font-bold text-slate-900">
                   {{ titleText }}
                 </h3>
-                <span v-if="selectedVehicle" class="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold shrink-0 whitespace-nowrap" :class="selectedVehicle.plateType === 'green' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'">
+                <span v-if="selectedVehicle" class="px-2 py-0.5 rounded-full text-xs font-mono font-bold shrink-0 whitespace-nowrap" :class="selectedVehicle.plateType === 'green' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'">
                   {{ selectedVehicle.plateNo }}
                 </span>
               </div>
-              <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5">
+              <p class="text-xs text-slate-500 mt-0.5">
                 {{ subtitleText }}
               </p>
             </div>
@@ -25,7 +25,7 @@
           <button
             type="button"
             @click="$emit('update:show', false)"
-            class="text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-white/80 transition cursor-pointer"
+            class="size-11 shrink-0 text-slate-600 rounded-xl hover:bg-slate-50 transition cursor-pointer"
             title="关闭弹窗"
           >
             <i class="fa-solid fa-xmark text-lg"></i>
@@ -33,50 +33,50 @@
         </div>
 
         <!-- 表单内容主体 -->
-        <div class="p-6 overflow-y-auto space-y-5 text-xs custom-scrollbar flex-1">
+        <div class="p-4 sm:p-6 overflow-y-auto space-y-5 text-sm custom-scrollbar flex-1">
           <!-- 0. AI 智能识单卡片 (未配置时温和引导，已配置时支持拖拽/多选一键提取并预审) -->
           <div
-            class="rounded-2xl border transition overflow-hidden shadow-2xs"
-            :class="aiSettings?.isConfigured ? 'bg-gradient-to-br from-indigo-50/70 via-sky-50/50 to-purple-50/40 border-indigo-200/80' : 'bg-slate-50 border-slate-200/80'"
+            class="rounded-2xl border transition overflow-hidden"
+            :class="aiSettings?.isConfigured ? 'bg-sky-50 border-sky-100' : 'bg-slate-50 border-slate-200/80'"
           >
             <!-- A. 未配置 AI 引擎时的优雅提示条 -->
-            <div v-if="!aiSettings?.isConfigured" class="p-3.5 flex items-center justify-between gap-3 text-xs">
+            <div v-if="!aiSettings?.isConfigured" class="p-3 flex flex-wrap items-center justify-between gap-3 text-sm">
               <div class="flex items-center space-x-2.5 text-slate-600">
-                <div class="w-7 h-7 rounded-xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
-                  <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
+                <div class="w-7 h-7 rounded-xl bg-slate-100 text-sky-800 flex items-center justify-center shrink-0">
+                  <i class="fa-solid fa-file-lines text-xs"></i>
                 </div>
                 <div>
-                  <span class="font-bold text-slate-800">支持 AI 智能识单自动填表：</span>
-                  <span class="text-slate-500">上传商业险/交强险 PDF 或照片，秒级提取保费明细与保单号</span>
+                  <span class="font-bold text-slate-800">AI 识单　</span>
+                  <span class="text-slate-500">上传保单 PDF 或照片，提取保费和保单号。</span>
                 </div>
               </div>
               <button
                 type="button"
                 @click="$emit('open-ai-settings')"
-                class="inline-flex items-center space-x-1 px-3 py-1.5 bg-violet-600 hover:bg-violet-700 active:bg-violet-800 text-white rounded-xl text-xs font-semibold shadow-xs shrink-0 transition cursor-pointer"
+                class="inline-flex items-center space-x-1 px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white rounded-xl text-xs font-semibold shrink-0 transition cursor-pointer"
               >
-                <i class="fa-solid fa-sliders text-[11px]"></i>
-                <span>配置 AI 识单引擎</span>
+                <i class="fa-solid fa-sliders text-xs"></i>
+                <span>设置识单</span>
               </button>
             </div>
 
             <!-- B. 已配置 AI 引擎时的上传交互卡片 -->
             <div v-else class="p-4 space-y-3">
-              <div class="flex items-center justify-between">
+              <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center space-x-2">
-                  <span class="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-xs shadow-xs">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                  <span class="w-6 h-6 rounded-lg bg-indigo-600 text-white flex items-center justify-center text-xs">
+                    <i class="fa-solid fa-file-lines"></i>
                   </span>
-                  <span class="font-bold text-indigo-950 text-xs">AI 智能提取保单 (交强险 / 商业险 PDF 或照片)</span>
+                  <span class="font-bold text-indigo-950 text-xs">识别交强险或商业险保单</span>
                 </div>
                 <div class="flex items-center space-x-2">
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-medium bg-indigo-100/80 text-indigo-700 border border-indigo-200/60">
+                  <span class="max-w-[180px] truncate px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-indigo-100/80 text-indigo-700 border border-indigo-200/60">
                     {{ aiSettings?.model || '大模型引擎' }}
                   </span>
                   <button
                     type="button"
                     @click="$emit('open-ai-settings')"
-                    class="text-slate-400 hover:text-indigo-600 text-[11px] p-1 transition cursor-pointer"
+                    class="text-slate-500 hover:text-indigo-600 text-xs p-1 transition cursor-pointer"
                     title="修改 AI 识单引擎配置"
                   >
                     <i class="fa-solid fa-gear"></i>
@@ -103,12 +103,12 @@
                   @change="handleAiFileSelect"
                 />
                 <div class="w-10 h-10 rounded-2xl bg-indigo-50 group-hover:bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2 transition shadow-inner">
-                  <i class="fa-solid fa-cloud-arrow-up text-lg group-hover:scale-110 transition-transform"></i>
+                  <i class="fa-solid fa-cloud-arrow-up text-lg"></i>
                 </div>
                 <div class="text-xs font-bold text-slate-800">
-                  点击选择或拖入车险保单 <span class="text-indigo-600 font-extrabold">(支持同时选多个 PDF/图片)</span>
+                  点击选择或拖入车险保单 <span class="text-indigo-600 font-semibold">(支持同时选多个 PDF/图片)</span>
                 </div>
-                <p class="text-[11px] text-slate-400 mt-1 max-w-md">
+                <p class="text-xs text-slate-500 mt-1 max-w-md">
                   支持安盛、平安、人保、太保等全保司单据，AI 将自动归并商业险保费、交强险、车船税、单号及保障责任，并同步存为本期附件
                 </p>
               </div>
@@ -121,7 +121,7 @@
                 </div>
                 <div>
                   <div class="font-bold text-indigo-950 text-xs">大模型正在深度解析保单合同...</div>
-                  <p class="text-[11px] text-slate-400 mt-0.5">正在提取保司、起止日期、保费明细、单号与责任条款，请稍候</p>
+                  <p class="text-xs text-slate-500 mt-0.5">正在提取保司、起止日期、保费明细、单号与责任条款，请稍候</p>
                 </div>
               </div>
 
@@ -137,46 +137,46 @@
               </div>
 
               <!-- 识别结果确认面板 (对比与采纳) -->
-              <div v-if="aiParsedResult" class="bg-white rounded-xl border border-indigo-200 p-3.5 space-y-3 shadow-xs animate-in">
+              <div v-if="aiParsedResult" class="bg-white rounded-xl border border-indigo-200 p-3.5 space-y-3">
                 <div class="flex items-center justify-between pb-2 border-b border-slate-100">
                   <span class="font-bold text-emerald-700 flex items-center space-x-1.5 text-xs">
                     <i class="fa-solid fa-circle-check text-emerald-500"></i>
                     <span>保单信息识别成功！请核对以下提取明细：</span>
                   </span>
-                  <span class="text-[10px] text-slate-400">已自动归档 {{ aiParsedResult.fileCount || 1 }} 份电子原件</span>
+                  <span class="text-xs text-slate-500">已自动归档 {{ aiParsedResult.fileCount || 1 }} 份电子原件</span>
                 </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div class="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span class="text-slate-400 block text-[10px]">承保公司</span>
+                    <span class="text-slate-500 block text-xs">承保公司</span>
                     <strong class="text-slate-800">{{ aiParsedResult.policyData?.company || '未识别' }}</strong>
                   </div>
                   <div class="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span class="text-slate-400 block text-[10px]">归档年度 / 起止日期</span>
+                    <span class="text-slate-500 block text-xs">归档年度 / 起止日期</span>
                     <strong class="text-slate-800 font-mono">{{ aiParsedResult.policyData?.year }}年</strong>
-                    <span class="text-[10px] text-slate-400 block truncate">{{ aiParsedResult.policyData?.startDate }} 起</span>
+                    <span class="text-xs text-slate-500 block truncate">{{ aiParsedResult.policyData?.startDate }} 起</span>
                   </div>
                   <div class="p-2 rounded-lg bg-indigo-50/60 border border-indigo-100">
-                    <span class="text-indigo-600 block text-[10px] font-semibold">识别总保费</span>
+                    <span class="text-indigo-600 block text-xs font-semibold">识别总保费</span>
                     <strong class="text-indigo-950 font-bold font-mono text-xs">¥{{ formatMoney(aiParsedResult.policyData?.totalPremium) }}</strong>
                   </div>
                   <div class="p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span class="text-slate-400 block text-[10px]">费用分项提取</span>
-                    <span class="text-slate-700 font-mono text-[10px] block">商: ¥{{ aiParsedResult.policyData?.commercialPremium || 0 }} | 交: ¥{{ aiParsedResult.policyData?.compulsoryPremium || 0 }}</span>
-                    <span class="text-slate-500 font-mono text-[10px] block">税: ¥{{ aiParsedResult.policyData?.tax || 0 }}</span>
+                    <span class="text-slate-500 block text-xs">费用分项提取</span>
+                    <span class="text-slate-700 font-mono text-xs block">商: ¥{{ aiParsedResult.policyData?.commercialPremium || 0 }} | 交: ¥{{ aiParsedResult.policyData?.compulsoryPremium || 0 }}</span>
+                    <span class="text-slate-500 font-mono text-xs block">税: ¥{{ aiParsedResult.policyData?.tax || 0 }}</span>
                   </div>
                 </div>
 
                 <!-- 责任与单号概览条 -->
-                <div class="p-2 rounded-lg bg-slate-50 text-[11px] text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
+                <div class="p-2 rounded-lg bg-slate-50 text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
                   <span v-if="aiParsedResult.policyData?.plateNo" class="font-medium">
                     车牌: <strong class="text-slate-900 font-mono">{{ aiParsedResult.policyData?.plateNo }}</strong>
                   </span>
                   <span v-if="aiParsedResult.policyData?.commercialPolicyNo">
-                    商业单号: <strong class="text-slate-800 font-mono text-[10px]">{{ aiParsedResult.policyData?.commercialPolicyNo }}</strong>
+                    商业单号: <strong class="text-slate-800 font-mono text-xs">{{ aiParsedResult.policyData?.commercialPolicyNo }}</strong>
                   </span>
                   <span v-if="aiParsedResult.policyData?.compulsoryPolicyNo">
-                    交强单号: <strong class="text-slate-800 font-mono text-[10px]">{{ aiParsedResult.policyData?.compulsoryPolicyNo }}</strong>
+                    交强单号: <strong class="text-slate-800 font-mono text-xs">{{ aiParsedResult.policyData?.compulsoryPolicyNo }}</strong>
                   </span>
                   <span v-if="aiParsedResult.policyData?.thirdPartyAmount" class="text-sky-700 font-semibold">
                     三者: {{ aiParsedResult.policyData?.thirdPartyAmount }}
@@ -218,7 +218,7 @@
                 <i class="fa-solid fa-car text-sky-600"></i>
                 <span>1. 爱车与保险期间基础信息</span>
               </span>
-              <span v-if="selectedVehicle" class="text-[11px] text-slate-500 font-medium">
+              <span v-if="selectedVehicle" class="text-xs text-slate-500 font-medium">
                 {{ (selectedVehicle.isCompany || selectedVehicle.companyName) ? '公户单位：' : '车主：' }}
                 <span class="text-slate-800 font-semibold">{{ selectedVehicle.companyName || selectedVehicle.owner }}</span> · {{ selectedVehicle.model }}
               </span>
@@ -257,7 +257,7 @@
                     placeholder="如：2026"
                     class="w-full bg-white border border-slate-200 rounded-xl p-2.5 font-bold font-mono text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
                   />
-                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-[10px] pointer-events-none">年</span>
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs pointer-events-none">年</span>
                 </div>
               </div>
 
@@ -271,7 +271,7 @@
                       v-for="c in ['平安', '人保', '太保']"
                       :key="c"
                       @click="form.company = c + '产险'"
-                      class="px-1 py-0.2 rounded text-[9px] bg-slate-200/70 hover:bg-sky-100 hover:text-sky-800 text-slate-600 transition"
+                      class="px-1 py-0.5 rounded text-xs bg-slate-200/70 hover:bg-sky-100 hover:text-sky-800 text-slate-600 transition"
                     >
                       {{ c }}
                     </button>
@@ -323,21 +323,21 @@
                   v-if="hasAnyPremiumValue"
                   type="button"
                   @click="clearPremiumFields"
-                  class="text-[10px] text-slate-400 hover:text-rose-600 transition flex items-center space-x-1 cursor-pointer"
+                  class="text-xs text-slate-500 hover:text-rose-600 transition flex items-center space-x-1 cursor-pointer"
                   title="清空预填保费，全新手工录入"
                 >
                   <i class="fa-regular fa-trash-can"></i>
                   <span>清空金额</span>
                 </button>
-                <span class="text-[10px] text-slate-400">支持只填总价，或分项自动汇总</span>
+                <span class="text-xs text-slate-500">支持只填总价，或分项自动汇总</span>
               </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
               <!-- 最终归档总保费 (核心关键指标) -->
-              <div class="sm:col-span-6 bg-white p-3.5 rounded-xl border-2 border-indigo-200 shadow-xs">
+              <div class="sm:col-span-6 bg-white p-3.5 rounded-xl border-2 border-indigo-200">
                 <div class="flex justify-between items-center mb-1">
-                  <label class="text-indigo-950 font-black text-xs flex items-center space-x-1">
+                  <label class="text-indigo-950 font-semibold text-xs flex items-center space-x-1">
                     <span>实际归档总保费</span>
                     <span class="text-rose-500">*</span>
                   </label>
@@ -345,7 +345,7 @@
                     v-if="breakdownTotal > 0"
                     type="button"
                     @click="applyBreakdownTotal"
-                    class="text-[10px] text-sky-600 hover:text-sky-800 font-medium cursor-pointer"
+                    class="text-xs text-sky-600 hover:text-sky-800 font-medium cursor-pointer"
                   >
                     采用分项合计 (¥{{ formatMoney(breakdownTotal) }})
                   </button>
@@ -358,19 +358,19 @@
                     v-model.number="form.totalPremium"
                     @input="handleTotalInput"
                     placeholder="输入总额或填写右侧明细"
-                    class="w-full bg-indigo-50/30 border border-indigo-200 rounded-lg pl-7 pr-3 py-2 font-black font-mono text-indigo-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+                    class="w-full bg-indigo-50/30 border border-indigo-200 rounded-lg pl-7 pr-3 py-2 font-semibold font-mono text-indigo-950 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
                   />
                 </div>
               </div>
 
               <!-- 专员返现/抵扣红包 -->
-              <div class="sm:col-span-6 bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+              <div class="sm:col-span-6 bg-white p-3.5 rounded-xl border border-slate-200">
                 <div class="flex justify-between items-center mb-1">
                   <label class="text-slate-700 font-bold text-xs flex items-center space-x-1">
                     <i class="fa-solid fa-gift text-emerald-600"></i>
                     <span>续保专员返现 / 补贴 (选填)</span>
                   </label>
-                  <span v-if="form.cashback" class="text-[10px] text-emerald-700 font-semibold font-mono">
+                  <span v-if="form.cashback" class="text-xs text-emerald-700 font-semibold font-mono">
                     实付支出: ¥{{ formatMoney(netPremiumDisplay) }}
                   </span>
                 </div>
@@ -390,10 +390,10 @@
             <!-- 四项明细分项 -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
               <!-- 商业险 -->
-              <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-                <div class="text-slate-600 font-semibold text-[11px] mb-1">商业险保费</div>
+              <div class="bg-white p-2.5 rounded-xl border border-slate-200">
+                <div class="text-slate-600 font-semibold text-xs mb-1">商业险保费</div>
                 <div class="relative">
-                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">¥</span>
+                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">¥</span>
                   <input
                     type="number"
                     step="0.01"
@@ -406,10 +406,10 @@
               </div>
 
               <!-- 交强险 -->
-              <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
-                <div class="text-slate-600 font-semibold text-[11px] mb-1">交强险保费</div>
+              <div class="bg-white p-2.5 rounded-xl border border-slate-200">
+                <div class="text-slate-600 font-semibold text-xs mb-1">交强险保费</div>
                 <div class="relative">
-                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">¥</span>
+                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">¥</span>
                   <input
                     type="number"
                     step="0.01"
@@ -422,13 +422,13 @@
               </div>
 
               <!-- 车船税 -->
-              <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
+              <div class="bg-white p-2.5 rounded-xl border border-slate-200">
                 <div class="flex justify-between items-center mb-1">
-                  <span class="text-slate-600 font-semibold text-[11px]">车船税</span>
-                  <span v-if="selectedVehicle?.plateType === 'green'" class="text-[9px] text-emerald-600 font-medium">新能源免税</span>
+                  <span class="text-slate-600 font-semibold text-xs">车船税</span>
+                  <span v-if="selectedVehicle?.plateType === 'green'" class="text-xs text-emerald-600 font-medium">新能源免税</span>
                 </div>
                 <div class="relative">
-                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">¥</span>
+                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">¥</span>
                   <input
                     type="number"
                     step="0.01"
@@ -441,16 +441,16 @@
               </div>
 
               <!-- 驾乘险 / 意外险保费 -->
-              <div class="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
+              <div class="bg-white p-2.5 rounded-xl border border-slate-200">
                 <div class="flex justify-between items-center mb-1">
-                  <label class="text-purple-900 font-bold text-[11px] flex items-center space-x-1">
+                  <label class="text-purple-900 font-bold text-xs flex items-center space-x-1">
                     <i class="fa-solid fa-person-shelter text-purple-600"></i>
                     <span>附带驾乘险</span>
                   </label>
-                  <span class="text-[9px] text-purple-600 font-medium">选填</span>
+                  <span class="text-xs text-purple-600 font-medium">选填</span>
                 </div>
                 <div class="relative">
-                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-xs">¥</span>
+                  <span class="absolute left-2.5 top-1/2 -translate-y-1/2 font-bold text-slate-500 text-xs">¥</span>
                   <input
                     type="number"
                     step="0.01"
@@ -488,25 +488,25 @@
         </div>
 
         <!-- 弹窗底部操作与汇总栏 -->
-        <div class="px-6 py-4 bg-slate-50 border-t border-slate-200/70 flex flex-col sm:flex-row justify-between items-center gap-3 shrink-0">
+        <div class="px-4 py-3 bg-slate-50 border-t border-slate-200/70 flex flex-col sm:flex-row justify-between items-center gap-3 shrink-0">
           <div class="text-xs text-slate-600 flex items-center flex-wrap gap-1.5">
             <span>实际归档总保费：</span>
-            <strong class="text-indigo-950 font-black text-base font-mono">
+            <strong class="text-indigo-950 font-semibold text-base font-mono">
               ¥{{ formatMoney(currentTotalDisplay) }}
             </strong>
-            <span class="text-[11px] text-slate-400 ml-1">
+            <span class="text-xs text-slate-500 ml-1">
               ({{ summaryCompositionText }})
             </span>
             <span
               v-if="form.cashback && Number(form.cashback) > 0"
-              class="inline-flex items-center space-x-1 px-2 py-0.5 bg-emerald-100/90 text-emerald-800 rounded-full text-[10px] font-bold ml-1.5"
+              class="inline-flex items-center space-x-1 px-2 py-0.5 bg-emerald-100/90 text-emerald-800 rounded-full text-xs font-bold ml-1.5"
             >
               <i class="fa-solid fa-gift text-emerald-600"></i>
               <span>返现 ¥{{ formatMoney(form.cashback) }} (实付支出 ¥{{ formatMoney(netPremiumDisplay) }})</span>
             </span>
           </div>
 
-          <div class="flex items-center space-x-2.5 w-full sm:w-auto justify-end">
+          <div class="flex items-center space-x-2 w-full sm:w-auto justify-end shrink-0 [&>button]:min-h-11">
             <button
               type="button"
               @click="$emit('update:show', false)"
@@ -517,7 +517,7 @@
             <button
               type="button"
               @click="handleSave"
-              class="px-6 py-2 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-200 transition cursor-pointer"
+              class="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg text-sm font-semibold transition cursor-pointer"
             >
               {{ isNew ? '确认录入并归档' : '保存保单修改' }}
             </button>
