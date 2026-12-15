@@ -99,28 +99,12 @@ export const AppCharts = {
   /**
    * 渲染家庭成员保费分布环形图
    * @param {HTMLCanvasElement|string} canvasOrId Canvas 元素或 ID
-   * @param {Array} activePolicies 正常在缴保单列表
+   * @param {Object} memberMap 本年度各成员保费
    */
-  renderMemberPieChart(canvasOrId, activePolicies = []) {
+  renderMemberPieChart(canvasOrId, memberMap) {
     const el = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
     if (!el) return;
 
-    const memberMap = {};
-    activePolicies.forEach(p => {
-      const prem = Number(p.premium) || 0;
-      if (p.isFamilyPolicy && Array.isArray(p.insuredMembers) && p.insuredMembers.length > 0) {
-        if (p.premiumSplitMode === 'equal') {
-          const splitAmount = prem / p.insuredMembers.length;
-          p.insuredMembers.forEach(m => {
-            memberMap[m] = (memberMap[m] || 0) + splitAmount;
-          });
-        } else {
-          memberMap[p.member] = (memberMap[p.member] || 0) + prem;
-        }
-      } else {
-        memberMap[p.member] = (memberMap[p.member] || 0) + prem;
-      }
-    });
     const members = Object.keys(memberMap);
     const values = members.map(m => memberMap[m]);
 

@@ -6,6 +6,7 @@
 
 import os
 import re
+import secrets
 import time
 import base64
 import datetime
@@ -13,7 +14,7 @@ import unicodedata
 from urllib.parse import unquote
 
 from . import config
-from .storage_json import load_policies_data, load_vehicles_data, load_companies_data
+from .storage_json import LOCK, DataError, get_aggregated_data
 
 
 def format_file_size(size_bytes: int) -> str:
@@ -59,12 +60,16 @@ def save_attachment_bytes(category: str, filename: str, file_bytes: bytes, subfo
 
     original_name = os.path.basename(filename)
     safe_name_root = re.sub(r'[^a-zA-Z0-9_\u4e00-\u9fa5\.-]', '_', original_name)
-    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    stored_filename = f"{timestamp}_{safe_name_root}"
-
+    identifier = secrets.token_hex(16)
+    stored_filename = f"{identifier}_{safe_name_root}"
     file_path = os.path.join(target_dir, stored_filename)
-    with open(file_path, 'wb') as f:
-        f.write(file_bytes)
+    output = open(file_path, 'xb')
+    try:
+        with output:
+            output.write(file_bytes)
+    except OSError:
+        os.unlink(file_path)
+        raise
 
     # 统一使用正斜杠构建相对存储名与访问 URL
     if safe_subfolder:
@@ -74,7 +79,7 @@ def save_attachment_bytes(category: str, filename: str, file_bytes: bytes, subfo
 
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     return {
-        "id": f"att_{int(time.time() * 1000)}",
+        "id": f"att_{identifier}",
         "name": original_name,
         "category": category,
         "storedName": stored_name,
@@ -117,15 +122,12 @@ def get_attachment_path(category: str, filename: str) -> str:
     parent_dir = os.path.dirname(full_path)
     norm_base = unicodedata.normalize('NFC', base_name)
 
-    if os.path.exists(parent_dir) and os.path.isdir(parent_dir):
-        try:
-            for real_name in os.listdir(parent_dir):
-                if unicodedata.normalize('NFC', real_name) == norm_base:
-                    cand = os.path.join(parent_dir, real_name)
-                    if os.path.isfile(cand):
-                        return cand
-        except Exception:
-            pass
+    if os.path.isdir(parent_dir):
+        for real_name in os.listdir(parent_dir):
+            if unicodedata.normalize('NFC', real_name) == norm_base:
+                cand = os.path.join(parent_dir, real_name)
+                if os.path.isfile(cand):
+                    return cand
 
     # 3. 全局回退查找：兼容旧版未分目录引用或历史路径变动
     for root, dirs, files in os.walk(base_dir):
@@ -144,32 +146,6 @@ def resolve_download_filename(file_path: str, requested_name: str = "") -> str:
     candidate = os.path.basename(unquote(str(requested_name or "")).replace("\\", "/").strip())
     candidate = re.sub(r'[\r\n"/\\;]+', '_', candidate).strip()
     return candidate or os.path.basename(file_path)
-
-
-def delete_attachment_file(category: str, filename: str) -> bool:
-    """安全删除附件物理文件，并自动清理空子目录"""
-    file_path = get_attachment_path(category, filename)
-    if file_path and os.path.exists(file_path):
-        try:
-            parent_dir = os.path.dirname(file_path)
-            os.remove(file_path)
-            # 递归向上清理已空的子目录（直至分类根目录）
-            category = category if category in ('vehicle', 'company', 'personal') else 'personal'
-            base_dir = os.path.abspath(os.path.join(config.ATTACHMENT_DIR, category))
-            curr_dir = parent_dir
-            while curr_dir and os.path.abspath(curr_dir) != base_dir and os.path.abspath(curr_dir).startswith(base_dir + os.sep):
-                try:
-                    if not os.listdir(curr_dir):
-                        os.rmdir(curr_dir)
-                        curr_dir = os.path.dirname(curr_dir)
-                    else:
-                        break
-                except Exception:
-                    break
-            return True
-        except Exception as e:
-            print(f"[WARN] 删除附件失败: {e}")
-    return False
 
 
 def get_all_referenced_attachments() -> dict:
@@ -205,47 +181,24 @@ def get_all_referenced_attachments() -> dict:
                     referenced[cat].add(unicodedata.normalize('NFC', name_variant))
                     referenced[cat].add(unicodedata.normalize('NFD', name_variant))
 
-    # 1. 扫描人身保单
-    policies_data = load_policies_data()
-    for p in policies_data.get("policies", []):
-        if isinstance(p, dict):
-            collect_from_att_list(p.get("attachments", []), "personal")
+    def collect(data):
+        for policy in data.get('policies', []):
+            collect_from_att_list(policy.get('attachments'), 'personal')
+        for vehicle in data.get('vehicles', []):
+            collect_from_att_list(vehicle.get('attachments'), 'vehicle')
+            for record in vehicle.get('insuranceRecords', []):
+                collect_from_att_list(record.get('attachments'), 'vehicle')
+        for company in data.get('companies', []):
+            collect_from_att_list(company.get('attachments'), 'company')
 
-    # 2. 扫描车辆与车险记录
-    vehicles_data = load_vehicles_data()
-    for v in vehicles_data.get("vehicles", []):
-        if isinstance(v, dict):
-            collect_from_att_list(v.get("attachments", []), "vehicle")
-            for rec in v.get("insuranceRecords", []):
-                if isinstance(rec, dict):
-                    collect_from_att_list(rec.get("attachments", []), "vehicle")
-
-    # 3. 扫描关联企业营业执照附件
-    companies_data = load_companies_data()
-    for comp in companies_data.get("companies", []):
-        if isinstance(comp, dict):
-            collect_from_att_list(comp.get("attachments", []), "company")
-
-    # 4. 扫描聚合旧版兼容数据（防止误删仅存在于旧版格式中的引用）
+    current = get_aggregated_data()
+    if current['_meta']['issues']:
+        raise DataError('数据不完整，暂停附件清理', 503)
+    collect(current)
     if os.path.exists(config.LEGACY_FILE):
-        try:
-            import json
-            with open(config.LEGACY_FILE, 'r', encoding='utf-8') as f:
-                legacy = json.load(f)
-                for p in legacy.get("policies", []):
-                    if isinstance(p, dict):
-                        collect_from_att_list(p.get("attachments", []), "personal")
-                for v in legacy.get("vehicles", []):
-                    if isinstance(v, dict):
-                        collect_from_att_list(v.get("attachments", []), "vehicle")
-                        for rec in v.get("insuranceRecords", []):
-                            if isinstance(rec, dict):
-                                collect_from_att_list(rec.get("attachments", []), "vehicle")
-                for c in legacy.get("companies", []):
-                    if isinstance(c, dict):
-                        collect_from_att_list(c.get("attachments", []), "company")
-        except Exception:
-            pass
+        import json
+        with open(config.LEGACY_FILE, encoding='utf-8') as f:
+            collect(json.load(f))
 
     return referenced
 
@@ -258,6 +211,7 @@ def scan_orphan_attachments() -> dict:
     total_files = 0
     total_size = 0
     orphans = []
+    protected = 0
     orphan_size = 0
 
     for cat in categories:
@@ -274,13 +228,10 @@ def scan_orphan_attachments() -> dict:
                 if not os.path.isfile(full_path):
                     continue
 
-                try:
-                    fsize = os.path.getsize(full_path)
-                    mtime = os.path.getmtime(full_path)
-                    mod_str = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
-                except Exception:
-                    fsize = 0
-                    mod_str = ""
+                stat = os.stat(full_path)
+                fsize = stat.st_size
+                mtime = stat.st_mtime
+                mod_str = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M:%S")
 
                 total_files += 1
                 total_size += fsize
@@ -300,10 +251,14 @@ def scan_orphan_attachments() -> dict:
                     norm_base in cat_set
                 )
 
-                if not is_referenced:
+                # 给未提交的上传与识单草稿保留一天，维护时还要核对确认的文件版本。
+                if not is_referenced and mtime >= time.time() - 86400:
+                    protected += 1
+                elif not is_referenced:
                     orphans.append({
                         "category": cat,
                         "storedName": rel_path,
+                        "revision": str(stat.st_mtime_ns),
                         "size": fsize,
                         "sizeFormatted": format_file_size(fsize),
                         "modifiedAt": mod_str
@@ -318,7 +273,8 @@ def scan_orphan_attachments() -> dict:
         "totalFiles": total_files,
         "totalSize": total_size,
         "totalSizeFormatted": format_file_size(total_size),
-        "referencedFiles": total_files - len(orphans),
+        "referencedFiles": total_files - len(orphans) - protected,
+        "protectedFiles": protected,
         "orphanCount": len(orphans),
         "orphanSize": orphan_size,
         "orphanSizeFormatted": format_file_size(orphan_size),
@@ -326,30 +282,30 @@ def scan_orphan_attachments() -> dict:
     }
 
 
-def clean_orphan_attachments() -> dict:
-    """批量物理清理所有无引用的孤儿附件，安全释放磁盘空间"""
-    scan_res = scan_orphan_attachments()
-    orphans = scan_res.get("orphans", [])
+def clean_orphan_attachments(selected):
+    if not isinstance(selected, list) or not selected:
+        raise DataError('请先扫描并确认待清理的文件')
+    def identity(item):
+        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in ('category', 'storedName', 'revision')):
+            raise DataError('附件清单无效，请重新扫描')
+        return item['category'], item['storedName'], item['revision']
 
-    cleaned_count = 0
-    freed_size = 0
-    failed_files = []
-
-    for item in orphans:
-        cat = item.get("category", "personal")
-        fname = item.get("storedName", "")
-        fsize = item.get("size", 0)
-        if delete_attachment_file(cat, fname):
-            cleaned_count += 1
-            freed_size += fsize
-        else:
-            failed_files.append(fname)
-
-    return {
-        "status": "ok",
-        "cleanedCount": cleaned_count,
-        "freedSize": freed_size,
-        "freedSizeFormatted": format_file_size(freed_size),
-        "failedCount": len(failed_files),
-        "failedFiles": failed_files
-    }
+    requested = {identity(item) for item in selected}
+    failed, freed, count = [], 0, 0
+    with LOCK:
+        candidates = {identity(item): item for item in scan_orphan_attachments()['orphans']}
+        for key in requested:
+            category, name, _ = key
+            if key not in candidates:
+                failed.append(name)
+                continue
+            # 使用本次扫描的精确路径，不能回退到其他目录的同名文件。
+            try:
+                os.remove(os.path.join(config.ATTACHMENT_DIR, category, name))
+            except OSError:
+                failed.append(name)
+                continue
+            count += 1
+            freed += candidates[key]['size']
+    return {'status': 'ok', 'cleanedCount': count, 'freedSize': freed,
+            'freedSizeFormatted': format_file_size(freed), 'failedCount': len(failed), 'failedFiles': failed}

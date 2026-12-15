@@ -2,7 +2,7 @@
   <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
     <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm border-b border-slate-100">
       <div aria-live="polite">
-        <span class="text-slate-600">{{ filterStatus === 'unpaid' ? '异常' : filterStatus === 'upcoming' ? '待缴' : '已记账' }} {{ payments.length }} 笔</span>
+        <span class="text-slate-600">{{ statusNames[filterStatus] }} {{ payments.length }} 笔</span>
         <strong class="ml-2 text-slate-900">¥{{ formatMoney(totalAmount) }}</strong>
       </div>
       <button type="button" @click="showTable = !showTable" class="md:hidden min-h-10 px-2 text-sky-700 rounded-lg bg-sky-50 text-xs font-medium">
@@ -22,11 +22,13 @@
             <span class="col-span-2 text-sm text-slate-700 line-clamp-2 break-words group-open:line-clamp-none">{{ item.name }}</span>
             <time class="text-xs text-slate-600">{{ item.dueDate }}</time>
             <span class="text-right text-xs font-medium" :class="statusClass[item.status]">{{ paymentStatusLabel(item) }}</span>
+            <span v-if="item.skipReason" class="col-span-2 break-words text-xs text-slate-600">忽略原因　{{ item.skipReason }}</span>
           </span>
           <i class="fa-solid fa-chevron-down text-xs text-slate-500 group-open:rotate-180" aria-hidden="true"></i>
         </summary>
         <div class="px-4 pb-3 bg-slate-50 text-sm text-slate-600 space-y-2 break-words">
-          <p>{{ item.company }} · {{ item.type }} · {{ item.isArchive ? '历史归档' : item.isVehicle ? '年度续保' : item.isShortTerm ? '一年期' : `第 ${item.periodIndex} / ${item.totalPeriods} 期` }}</p>
+          <p>{{ item.company }} · {{ item.type }} · {{ periodLabel(item) }}</p>
+          <p v-if="item.hasCustomAmount" class="text-amber-800">{{ adjustment(item) }}</p>
           <p v-if="item.isFamilyPolicy">参保人　{{ item.insuredMembers.join('、') }}</p>
           <p v-if="item.isVehicle">{{ item.member }}　{{ item.amount }}</p>
           <p v-if="item.status === 'paid' && !item.isScheduledPayment && item.paidDate">缴费日期　{{ item.paidDate }}</p>
@@ -50,9 +52,9 @@
             <th class="py-3.5 px-4 whitespace-nowrap min-w-[110px]">承保机构</th>
             <th class="py-3.5 px-4 whitespace-nowrap min-w-[120px]">期数排期</th>
             <th class="py-3.5 px-4 text-right whitespace-nowrap min-w-[110px]">保费金额</th>
-            <th class="py-3.5 px-4 text-center whitespace-nowrap min-w-[160px]">扣缴状态</th>
-            <!-- 固定尾部列：操作列 (大屏固定吸附，手机端随表格自由横滑以释放中间视野) -->
-            <th class="sm:sticky sm:right-0 sm:z-20 bg-slate-50 py-3 sm:py-3.5 px-3 sm:px-4 text-right whitespace-nowrap min-w-[120px] sm:min-w-[140px] sm:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] sm:border-l border-slate-200/80">
+            <th class="py-3.5 px-4 text-center whitespace-nowrap min-w-[160px]">{{ filterStatus === 'skipped' ? '忽略原因' : '扣缴状态' }}</th>
+            <!-- 固定尾部操作列 -->
+            <th class="sticky right-0 z-20 bg-slate-50 py-3 sm:py-3.5 px-3 sm:px-4 text-right whitespace-nowrap min-w-[120px] sm:min-w-[140px] shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] border-l border-slate-200/80">
               操作
             </th>
           </tr>
@@ -73,7 +75,7 @@
             </td>
 
             <!-- 成员姓名与车牌 -->
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-700">
+            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-700 min-w-[130px]">
               <div class="flex items-center space-x-1.5">
                 <span class="font-semibold text-slate-900">{{ item.member }}</span>
                 <span
@@ -95,7 +97,7 @@
             </td>
 
             <!-- 险种 -->
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100">
+            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 min-w-[95px]">
               <span :class="getTypeBadgeClass(item.type)" class="px-2 py-0.5 rounded-full font-medium inline-flex items-center space-x-1 text-xs">
                 <i v-if="item.isVehicle" class="fa-solid fa-car text-xs mr-1"></i>
                 <span>{{ item.type }}</span>
@@ -113,41 +115,36 @@
             </td>
 
             <!-- 承保机构 -->
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-600">
+            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-600 min-w-[110px]">
               {{ item.company || '-' }}
             </td>
 
             <!-- 期数排期 -->
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100">
-              <span v-if="item.isVehicle" class="text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md font-mono text-xs font-medium inline-flex items-center space-x-1 border border-sky-100">
-                <i class="fa-solid fa-rotate-right text-xs"></i>
-                <span>车险年度续保</span>
-              </span>
-              <span v-else-if="item.isShortTerm" class="text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md font-mono text-xs border border-slate-200/60">
-                1年期续保
-              </span>
-              <span v-else class="text-sky-700 bg-sky-50 px-2 py-0.5 rounded-md font-mono text-xs font-medium border border-sky-100">
-                第 {{ item.periodIndex }} / {{ item.totalPeriods }} 期
+            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 min-w-[120px]">
+              <span class="text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md text-xs font-medium">
+                {{ periodLabel(item) }}
               </span>
             </td>
 
             <!-- 应缴/实缴保费 -->
-            <td class="py-3 px-4 text-right whitespace-nowrap border-b border-slate-100 font-semibold text-slate-900 text-sm">
+            <td class="py-3 px-4 text-right whitespace-nowrap border-b border-slate-100 font-semibold text-slate-900 text-sm min-w-[110px]">
               ¥{{ formatMoney(item.premium) }}
+              <div v-if="item.hasCustomAmount" class="mt-1 text-xs font-normal text-amber-800">{{ adjustment(item) }}</div>
             </td>
 
             <!-- 状态徽章 -->
-            <td class="py-3 px-4 text-center whitespace-nowrap border-b border-slate-100">
-              <span class="font-medium" :class="statusClass[item.status]">{{ paymentStatusLabel(item) }}</span>
+            <td class="py-3 px-4 text-center whitespace-nowrap border-b border-slate-100 min-w-[160px]">
+              <span v-if="item.skipReason" class="block max-w-[240px] truncate text-slate-700" :title="item.skipReason">{{ item.skipReason }}</span>
+              <span v-else class="font-medium" :class="statusClass[item.status]">{{ paymentStatusLabel(item) }}</span>
               <div v-if="item.status === 'paid' && !item.isScheduledPayment && item.paidDate" class="mt-1 text-slate-600">{{ item.paidDate }}</div>
             </td>
 
-            <!-- 固定尾部列：操作按钮 (大屏固定右侧，小屏常规排列随横滑) -->
+            <!-- 固定尾部操作按钮 -->
             <td
-              class="sm:sticky sm:right-0 sm:z-10 py-2.5 sm:py-3 px-3 sm:px-4 text-right whitespace-nowrap sm:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] sm:border-l border-slate-200/80 border-b border-slate-100 transition-colors"
+              class="sticky right-0 z-10 py-2.5 sm:py-3 px-3 sm:px-4 text-right whitespace-nowrap shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] border-l border-slate-200/80 border-b border-slate-100 transition-colors"
               :class="item.status === 'unpaid' ? 'bg-rose-50 group-hover:bg-rose-100' : 'bg-white group-hover:bg-slate-50'"
             >
-              <PaymentActions :item="item" v-on="actions" />
+              <PaymentActions :item="item" v-on="actions" class="max-sm:w-24 max-sm:flex-col max-sm:gap-0" />
             </td>
           </tr>
         </tbody>
@@ -156,7 +153,7 @@
 
     <div v-if="payments.length" class="p-4 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
       <span>共 {{ payments.length }} 笔</span>
-      <strong class="text-slate-900">{{ filterStatus === 'unpaid' ? '异常金额' : '合计' }}　¥{{ formatMoney(totalAmount) }}</strong>
+      <strong class="text-slate-900">{{ filterStatus === 'skipped' ? '已忽略金额' : filterStatus === 'unpaid' ? '异常金额' : '合计' }}　¥{{ formatMoney(totalAmount) }}</strong>
     </div>
   </div>
 </template>
@@ -164,7 +161,7 @@
 <script setup>
 import { ref, onUnmounted } from 'vue';
 import { formatMoney, getTypeBadgeClass } from '../../utils/helpers.js';
-import { paymentStatusLabel } from '../../utils/payment-schedule.js';
+import { paymentStatusLabel, periodLabel } from '../../utils/payment-schedule.js';
 import PaymentActions from './PaymentActions.vue';
 
 const showTable = ref(false);
@@ -173,7 +170,12 @@ const mobile = ref(!desktop.matches);
 const updateLayout = () => { mobile.value = !desktop.matches; };
 desktop.addEventListener('change', updateLayout);
 onUnmounted(() => desktop.removeEventListener('change', updateLayout));
-const statusClass = { paid: 'text-emerald-800', unpaid: 'text-rose-700', upcoming: 'text-sky-800' };
+const statusNames = { paid: '已记账', upcoming: '待缴', unpaid: '异常', skipped: '已忽略' };
+function adjustment(item) {
+  const diff = item.paidAmount - item.standardPremium;
+  return `较标保 ${diff > 0 ? '+' : '−'}¥${formatMoney(Math.abs(diff))}`;
+}
+const statusClass = { skipped: 'text-slate-600', paid: 'text-emerald-800', unpaid: 'text-rose-700', upcoming: 'text-sky-800' };
 
 defineProps({
   payments: { type: Array, default: () => [] },

@@ -2,8 +2,7 @@
  * 家庭保险管理系统 - 车辆与车险业务辅助模块
  */
 import { getTodayStr } from './helpers.js';
-import { extractVehicleInsuranceRecords } from './payment-schedule.js';
-import { AppApi } from '../api/index.js';
+import { coverageStatus, extractVehicleInsuranceRecords } from './payment-schedule.js';
 
 /**
  * 获取车辆所有保单记录（按年份逆序）
@@ -20,57 +19,43 @@ export function getLatestPolicy(veh) {
   return records.length > 0 ? records[0] : null;
 }
 
-/**
- * 获取车辆当前有效保单（在保期内）
- */
-export function getActivePolicy(veh) {
+/** 当期保单决定在保状态和保费，下期保单只影响续保提醒。 */
+export function vehicleCoverage(veh, today = getTodayStr()) {
   const records = getVehicleRecords(veh);
-  if (records.length === 0) return null;
-  const today = getTodayStr();
+  const periods = records.map(record => ({ record, status: coverageStatus(record, today) }));
+  const active = periods.find(p => p.status === '在保');
+  const pending = periods.filter(p => p.status === '待生效')
+    .sort((a, b) => dayNumber(a.record.startDate) - dayNumber(b.record.startDate));
 
-  const unexpired = records.filter(r => {
-    if (r.endDate) return r.endDate >= today;
-    return Number(r.year) >= new Date().getFullYear();
-  });
+  // 空档期仍按上一期到期日提醒，不能让未来的保单遮住脱保状态。
+  const previous = !active && pending.length > 0 && periods.find(p => p.status === '已过期');
+  const current = active || previous || pending[0] || periods[0];
+  const target = current?.record;
+  const status = current?.status ?? '待录保单';
+  const end = ['在保', '已过期'].includes(status) ? dayNumber(target.endDate) : null;
+  const days = end === null ? null : end - dayNumber(today);
 
-  if (unexpired.length === 0) return null;
-  const running = unexpired.find(r => r.startDate && r.startDate <= today && r.endDate >= today);
-  return running || unexpired[0];
+  // 保单到期日当天仍在保，下期需覆盖到期次日。
+  const next = pending.find(p => !active || dayNumber(p.record.endDate) > end)?.record ?? null;
+  const renewed = Boolean(active && next && dayNumber(next.startDate) <= end + 1);
+  const needsRenewal = !renewed && days !== null && days <= 30;
+  return { records, active: active?.record ?? null, target, status, days, next, renewed, needsRenewal };
 }
 
-/**
- * 计算距离到期剩余天数
- */
-export function getDaysUntilExpire(veh) {
-  const active = getActivePolicy(veh);
-  const target = active || getLatestPolicy(veh);
-  if (!target || !target.endDate) return null;
-  const today = new Date(getTodayStr());
-  const endDate = new Date(target.endDate);
-  const diffTime = endDate.getTime() - today.getTime();
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+function dayNumber(date) {
+  return Date.parse(date.replaceAll('/', '-')) / 86400000;
 }
 
-export function needsRenewal(veh) {
-  const days = getDaysUntilExpire(veh);
-  return days !== null && days <= 30;
+export function getActivePolicy(veh, today) {
+  return vehicleCoverage(veh, today).active;
 }
 
-/**
- * 物理清理附件文件
- */
-export async function cleanAttachmentList(attachments) {
-  if (!attachments || !Array.isArray(attachments)) return;
-  for (const att of attachments) {
-    const fname = att.storedName || (att.url ? att.url.split('/').pop() : '');
-    if (fname) {
-      try {
-        await AppApi.deleteAttachment(att.category || 'vehicle', fname);
-      } catch (err) {
-        console.warn('物理删除车辆附件失败:', err);
-      }
-    }
-  }
+export function getDaysUntilExpire(veh, today) {
+  return vehicleCoverage(veh, today).days;
+}
+
+export function needsRenewal(veh, today) {
+  return vehicleCoverage(veh, today).needsRenewal;
 }
 
 /**
@@ -203,7 +188,7 @@ export function countInspectionSoon(vehicles = []) {
 /**
  * 车辆列表多维度综合过滤
  */
-export function filterVehicles(vehicles = [], { query = '', owner = '', status = 'all' } = {}) {
+export function filterVehicles(vehicles = [], { query = '', owner = '', status = 'all', today } = {}) {
   const q = (query || '').trim().toLowerCase();
   return vehicles.filter(v => {
     if (owner) {
@@ -215,8 +200,8 @@ export function filterVehicles(vehicles = [], { query = '', owner = '', status =
       }
     }
 
-    if (status === 'active' && !getActivePolicy(v)) return false;
-    if (status === 'expiring' && !needsRenewal(v)) return false;
+    if (status === 'active' && !getActivePolicy(v, today)) return false;
+    if (status === 'expiring' && !needsRenewal(v, today)) return false;
     if (status === 'no_policy' && getLatestPolicy(v)) return false;
 
     if (q) {
@@ -225,7 +210,7 @@ export function filterVehicles(vehicles = [], { query = '', owner = '', status =
       const matchOwner = (v.owner || '').toLowerCase().includes(q);
       const matchComp = (v.companyName || '').toLowerCase().includes(q);
       const matchDriver = (v.driver || '').toLowerCase().includes(q);
-      const active = getActivePolicy(v);
+      const active = getActivePolicy(v, today);
       const latest = getLatestPolicy(v);
       const matchCompany = ((active?.company || latest?.company) || '').toLowerCase().includes(q);
       if (!matchPlate && !matchModel && !matchOwner && !matchComp && !matchDriver && !matchCompany) return false;

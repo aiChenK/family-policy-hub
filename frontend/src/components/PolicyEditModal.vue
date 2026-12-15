@@ -165,7 +165,7 @@
               <input v-model="formData.amount" placeholder="如：50万 / 300万 / 计划一" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 font-medium" />
             </div>
             <div>
-              <label class="block text-slate-600 font-medium mb-1">应缴保费 (元) *</label>
+              <label class="block text-slate-600 font-medium mb-1">{{ periodsPerYear(formData) > 1 ? (formData.premiumBasis === 'period' ? '每期保费' : '全年保费') : '应缴保费' }} (元) *</label>
               <input type="number" step="0.01" v-model.number="formData.premium" placeholder="如：6942.43" class="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 font-bold text-slate-900" />
             </div>
             <div>
@@ -177,6 +177,19 @@
                 <option value="季缴">季缴</option>
               </select>
             </div>
+          </div>
+
+          <div v-if="periodsPerYear(formData) > 1" class="rounded-xl bg-sky-50 p-3 space-y-2">
+            <label class="flex flex-wrap items-center gap-2 text-slate-700">
+              保费金额口径
+              <select v-model="formData.premiumBasis" class="bg-white border border-slate-200 rounded-lg p-2">
+                <option value="annual">全年总额，分 {{ periodsPerYear(formData) }} 期</option>
+                <option value="period">每期金额</option>
+              </select>
+            </label>
+            <p class="text-xs text-slate-600">
+              折合全年 ¥{{ formatMoney(annualPremium(formData)) }}。切换口径不会换算输入框中的数字，已按年确认的记录仍按整年保留。
+            </p>
           </div>
 
           <!-- 日期行 1: 保障起始与保障截止 -->
@@ -204,7 +217,7 @@
 
           <!-- 日期行 2: 缴费年数与每年缴费日 -->
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200/80">
-            <div>
+            <div v-if="formData.paymentFrequency !== '趸交'">
               <label class="block text-slate-700 font-semibold mb-1 flex items-center space-x-1">
                 <i class="fa-solid fa-hourglass-half text-sky-600"></i>
                 <span>缴费年数 (年)</span>
@@ -221,7 +234,7 @@
             <div>
               <label class="block text-slate-700 font-semibold mb-1 flex items-center space-x-1">
                 <i class="fa-regular fa-bell text-sky-600"></i>
-                <span>每年缴费月日 (MM-DD)</span>
+                <span>首期缴费月日 (MM-DD)</span>
               </label>
               <input v-model="formData.paymentMonthDay" placeholder="如：03-29" class="w-full bg-white border border-slate-200 rounded-lg p-2 font-mono text-xs text-center" />
             </div>
@@ -294,7 +307,7 @@
             <label class="cursor-pointer inline-flex items-center space-x-1 px-2.5 py-1 bg-sky-50 text-sky-700 hover:bg-sky-100 rounded-lg text-xs font-semibold border border-sky-200 transition">
               <i class="fa-solid" :class="uploading ? 'fa-spinner fa-spin' : 'fa-arrow-up-from-bracket'"></i>
               <span>{{ uploading ? '上传中...' : '上传 PDF/图片' }}</span>
-              <input type="file" accept=".pdf,image/*" class="hidden" @change="handleFileUpload" :disabled="uploading" />
+              <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif" class="hidden" @change="handleFileUpload" :disabled="uploading" />
             </label>
           </div>
 
@@ -389,8 +402,8 @@
             <label class="inline-flex items-center"><input type="radio" value="stopped" v-model="formData.status" class="text-rose-600" /><span class="ml-2 text-slate-500">已停保/已退保</span></label>
             
             <div v-if="formData.status === 'stopped'" class="inline-flex items-center space-x-1 ml-4 bg-rose-50 px-2.5 py-1 rounded-lg border border-rose-100">
-              <span class="text-xs text-rose-700">停缴年份:</span>
-              <input type="number" v-model.number="formData.stopYear" placeholder="如 2023" class="w-16 bg-white border border-rose-200 rounded px-1.5 py-0.5 text-xs text-center" />
+              <label>最后缴费日 <input type="date" v-model="formData.stopDate" class="rounded border px-2 py-1" /></label>
+              <span v-if="!formData.stopDate" class="text-amber-700">请核对停缴日</span>
             </div>
           </div>
         </div>
@@ -413,6 +426,8 @@
 
 <script setup>
 import { ref, watch, nextTick } from 'vue';
+import { periodsPerYear, annualPremium } from '../utils/payment-schedule.js';
+import { formatMoney } from '../utils/helpers.js';
 import { AppApi } from '../api/index.js';
 import { openAttachmentPreview } from '../composables/useAttachmentPreview.js';
 
@@ -514,21 +529,15 @@ async function handleFileUpload(event) {
     props.formData.attachments.push(att);
   } catch (err) {
     console.error('[Upload]', err);
-    uploadError.value = '上传失败，请检查网络或附件格式';
+    uploadError.value = err.message || '上传失败，请检查网络或附件格式';
   } finally {
     uploading.value = false;
     event.target.value = '';
   }
 }
 
-async function removeAttachment(index) {
+function removeAttachment(index) {
   if (!props.formData.attachments) return;
-  const att = props.formData.attachments[index];
-  if (att && att.storedName) {
-    try {
-      await AppApi.deleteAttachment('personal', att.storedName);
-    } catch (_) {}
-  }
   props.formData.attachments.splice(index, 1);
   if (editingAttIndex.value === index) {
     cancelEditAttName();

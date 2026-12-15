@@ -8,7 +8,8 @@ import os
 import json
 import datetime
 from . import config
-from .storage_json import atomic_save_json
+from urllib.parse import urlsplit
+from .storage_json import DataError, atomic_save_json
 
 DEFAULT_AI_SETTINGS = {
     "enabled": False,
@@ -42,8 +43,9 @@ def load_ai_settings() -> dict:
                 if isinstance(data, dict):
                     settings.update(data)
                     return settings
-        except Exception as e:
-            print(f"[WARN] 读取 ai_settings.json 异常: {e}")
+            raise DataError('AI 配置文件格式错误', 503)
+        except (OSError, ValueError) as exc:
+            raise DataError('无法读取 AI 配置文件', 503) from exc
 
     # 若数据文件尚未创建，尝试回退读取环境变量预设
     env_key = os.environ.get('AI_API_KEY', '').strip()
@@ -86,28 +88,43 @@ def get_safe_ai_settings() -> dict:
     }
 
 
-def save_ai_settings(payload: dict) -> dict:
-    """安全持久化保存 AI 配置，智能判断并保留未修改的 API Key"""
+def endpoint(url):
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+    except ValueError as error:
+        raise DataError('识单地址无效') from error
+    if (not parsed.hostname or parsed.scheme not in ('http', 'https') or parsed.username is not None
+            or parsed.query or parsed.fragment or chr(92) in url or any(c.isspace() for c in url)):
+        raise DataError('请填写完整的 HTTP 或 HTTPS 服务地址，不要包含凭据或查询参数')
+    return parsed.scheme, parsed.hostname, port, parsed.path.rstrip('/')
+
+
+def resolve_settings(payload, testing=False):
     current = load_ai_settings()
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    if any(not isinstance(payload.get(k, ''), str) for k in ('apiKey', 'baseUrl', 'model')):
+        raise DataError('识单配置格式错误')
+    url = payload.get('baseUrl', '').strip().rstrip('/')
+    key = payload.get('apiKey', '').strip()
+    model = payload.get('model', '').strip()
+    enabled = payload.get('enabled', False)
+    timeout = payload.get('timeout', 60)
+    if type(enabled) is not bool or type(timeout) is not int or not 1 <= timeout <= 300:
+        raise DataError('请检查启用状态及超时时间（1 到 300 秒）')
+    address = endpoint(url) if url else None
+    previous = current.get('apiKey', '').strip()
+    if payload.get('clearKey') is True and not testing:
+        key = ''
+    elif '****' in key or (previous and not key):
+        if not previous or key != mask_api_key(previous) or not address or address != endpoint(current['baseUrl']):
+            raise DataError('切换服务地址请重新输入密钥。清除密钥需关闭识单并明确确认')
+        key = previous
+    if (testing or enabled) and not (url and key and model):
+        raise DataError('请填写识单地址、密钥和模型')
+    return {'enabled': enabled, 'baseUrl': url, 'apiKey': key, 'model': model,
+            'timeout': timeout, 'updatedAt': datetime.datetime.now().isoformat()}
 
-    new_key = str(payload.get("apiKey", "")).strip()
-    # 判断是否为脱敏字符串（若用户未修改 key，前端传回来的通常包含 ****）
-    if "****" in new_key:
-        # 保留原有的 key
-        final_key = current.get("apiKey", "").strip()
-    else:
-        final_key = new_key
 
-    updated = {
-        "enabled": bool(payload.get("enabled", False)),
-        "baseUrl": str(payload.get("baseUrl", "")).strip(),
-        "apiKey": final_key,
-        "model": str(payload.get("model", "")).strip(),
-        "timeout": int(payload.get("timeout", 60)),
-        "updatedAt": now_str
-    }
-
-    # 原子写入文件
-    atomic_save_json(config.AI_SETTINGS_FILE, updated)
+def save_ai_settings(payload):
+    atomic_save_json(config.AI_SETTINGS_FILE, resolve_settings(payload))
     return get_safe_ai_settings()

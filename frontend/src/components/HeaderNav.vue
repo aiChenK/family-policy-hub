@@ -226,9 +226,9 @@
                 <div class="px-3.5 py-2.5 bg-slate-50/90 rounded-b-2xl border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
                   <span class="flex items-center space-x-1.5">
                     <span class="w-1.5 h-1.5 rounded-full" :class="isApiConnected ? 'bg-emerald-500' : 'bg-rose-500'"></span>
-                    <span class="font-medium text-slate-600">{{ isApiConnected ? '后端服务运行中' : '离线存储模式' }}</span>
+                    <span class="font-medium text-slate-600">{{ isApiConnected ? '后端服务运行中' : '连接中断' }}</span>
                   </span>
-                  <span class="text-xs text-slate-500 font-mono">{{ isApiConnected ? 'API 就绪' : '本地缓存' }}</span>
+                  <span class="text-xs text-slate-500 font-mono">{{ isApiConnected ? 'API 就绪' : '请检查网络' }}</span>
                 </div>
               </div>
             </transition>

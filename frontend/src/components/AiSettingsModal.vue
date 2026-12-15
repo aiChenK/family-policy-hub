@@ -74,7 +74,7 @@
             <label class="block font-bold text-slate-700 text-xs flex justify-between items-center">
               <span>API Key (接口密钥) <span class="text-rose-500">*</span></span>
               <span v-if="initialHasApiKey" class="text-[10px] text-emerald-600 font-normal">
-                <i class="fa-solid fa-shield-halved mr-0.5"></i>已存储密钥 (未修改时将继续沿用)
+                <i class="fa-solid fa-shield-halved mr-0.5"></i>同一服务地址可保留已存密钥
               </span>
             </label>
             <div class="relative">
@@ -93,7 +93,7 @@
                 <i class="fa-regular" :class="showApiKey ? 'fa-eye-slash' : 'fa-eye'"></i>
               </button>
             </div>
-            <p class="text-[10px] text-slate-400">密钥保存在服务端本地 data/ 目录下，不会泄漏给第三方或上传公开网络</p>
+            <p class="text-[10px] text-slate-400">测试和识单会向上述地址发送密钥。识单时还会发送文件名、保单文字或图片。更换地址请重新输入密钥，关闭识单后可清空密钥并保存。</p>
           </div>
 
           <!-- 模型名称 (Model) -->
@@ -263,7 +263,9 @@ async function handleSave() {
 
   saving.value = true;
   try {
-    const saved = await AppApi.saveAiSettings(form);
+    const clearKey = initialHasApiKey.value && !form.apiKey.trim() && !form.enabled;
+    if (clearKey && !confirm('确认清除已保存的识单密钥？')) return;
+    const saved = await AppApi.saveAiSettings({ ...form, clearKey });
     emit('saved', saved);
     emit('update:show', false);
   } catch (err) {

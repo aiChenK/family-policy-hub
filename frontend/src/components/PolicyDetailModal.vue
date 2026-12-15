@@ -12,11 +12,11 @@
               <i class="fa-solid fa-people-roof text-purple-600"></i>
               <span>家庭多人单</span>
             </span>
-            <span v-if="policy.status === 'active'" class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-xs font-medium border border-emerald-200/60">
+            <span v-if="coverageStatus(policy) === '在保'" class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-xs font-medium border border-emerald-200/60">
               <i class="fa-solid fa-shield-halved mr-1"></i>在保正常
             </span>
             <span v-else class="text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full text-xs font-medium">
-              已停保
+              {{ coverageStatus(policy) }}
             </span>
           </div>
           <h3 class="text-base sm:text-lg font-bold text-slate-900 mt-2">{{ policy.name }}</h3>
@@ -81,7 +81,7 @@
           <div>
             <span class="text-slate-500">应缴保费：</span>
             <strong class="text-slate-900 font-bold text-sm ml-1">¥{{ formatMoney(policy.premium) }}</strong>
-            <span class="text-xs text-slate-500 ml-1">({{ policy.paymentFrequency || '年缴' }})</span>
+            <span class="text-xs text-slate-500 ml-1">({{ premiumLabel(policy) }})</span>
             <button
               type="button"
               @click="$emit('view-payments', policy)"
@@ -94,7 +94,7 @@
           </div>
           <div>
             <span class="text-slate-500">缴费年限与排期：</span>
-            <span class="text-slate-700 font-medium ml-1">共 {{ policy.paymentYears }} 年 (每年 {{ policy.paymentMonthDay }} 缴)</span>
+            <span class="text-slate-700 font-medium ml-1">共 {{ policy.paymentYears }} 年 (首期 {{ policy.paymentMonthDay }})</span>
           </div>
           <div v-if="policy.paymentAccount" class="col-span-2">
             <span class="text-slate-500">自动扣费银行/渠道：</span>
@@ -103,7 +103,7 @@
           <div v-if="policy.isFamilyPolicy" class="col-span-2 p-2 bg-purple-50/70 rounded-lg border border-purple-100 flex items-center justify-between text-xs">
             <span class="text-purple-900 font-medium">各成员预算分摊：</span>
             <span class="text-purple-700 font-bold">
-              {{ policy.premiumSplitMode === 'equal' ? `参保家属平均分摊 (人均约 ¥${(((Number(policy.premium) || 0) / ((policy.insuredMembers || []).length || 1))).toFixed(2)}/年)` : `全部计入主被保人 (${policy.member})` }}
+              {{ policy.premiumSplitMode === 'equal' ? `参保家属平均分摊 (人均约 ¥${(annualPremium(policy) / (policy.insuredMembers?.length || 1)).toFixed(2)}/年)` : `全部计入主被保人 (${policy.member})` }}
             </span>
           </div>
           <div class="col-span-2 pt-2 border-t border-slate-200/60 flex flex-wrap justify-between gap-2 items-center">
@@ -210,7 +210,9 @@
 </template>
 
 <script setup>
+import { coverageStatus } from '../utils/payment-schedule.js';
 import { usePolicyNumberCopy } from '../composables/usePolicyNumberCopy.js';
+import { annualPremium, premiumLabel } from '../utils/payment-schedule.js';
 import { formatMoney, getTypeBadgeClass, getCompanyPhone } from '../utils/helpers.js';
 import { openAttachmentPreview } from '../composables/useAttachmentPreview.js';
 

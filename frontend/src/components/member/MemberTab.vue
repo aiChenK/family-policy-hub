@@ -155,6 +155,7 @@ import { formatMoney, deepClone } from '../../utils/helpers.js';
 import MemberEditForm from './MemberEditForm.vue';
 
 const props = defineProps({
+  saveMembers: { type: Function, required: true },
   members: { type: Array, default: () => [] },
   familyMembers: { type: Array, default: () => [] },
   policies: { type: Array, default: () => [] },
@@ -163,8 +164,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
-  'update-members',
-  'cascade-rename',
   'toast'
 ]);
 
@@ -312,7 +311,7 @@ function cancelMemberEdit() {
   editingMemberForm.value = {};
 }
 
-function saveMemberForm() {
+async function saveMemberForm() {
   const f = editingMemberForm.value;
   if (!f.name || !f.name.trim()) {
     alert('请填写成员姓名 / 称呼');
@@ -326,8 +325,7 @@ function saveMemberForm() {
       return;
     }
     f.name = targetName;
-    memberList.value.push(deepClone(f));
-    notifyMemberUpdate();
+    if (!await props.saveMembers([...memberList.value, f])) return;
     isEditingMember.value = false;
   } else {
     const idx = memberList.value.findIndex(m => m.id === f.id);
@@ -350,15 +348,14 @@ function saveMemberForm() {
           const confirmCascade = confirm(
             `检测到成员姓名从【${oldName}】变更为【${targetName}】。\n\n系统共有 ${polCount} 笔关联保单和 ${vehCount} 辆关联车辆归属于原姓名。\n\n是否同步将这些保单与车辆上的姓名更新为【${targetName}】？`
           );
-          if (confirmCascade) {
-            emit('cascade-rename', { oldName, newName: targetName });
-          }
+          if (!confirmCascade) return;
         }
       }
 
-      f.name = targetName;
-      memberList.value[idx] = deepClone(f);
-      notifyMemberUpdate();
+      const list = [...memberList.value];
+      list[idx] = { ...f, name: targetName };
+      const rename = oldName === targetName ? null : { oldName, newName: targetName };
+      if (!await props.saveMembers(list, rename)) return;
       isEditingMember.value = false;
     }
   }
@@ -367,10 +364,9 @@ function saveMemberForm() {
 function moveMember(idx, offset) {
   const targetIdx = idx + offset;
   if (targetIdx < 0 || targetIdx >= memberList.value.length) return;
-  const temp = memberList.value[idx];
-  memberList.value[idx] = memberList.value[targetIdx];
-  memberList.value[targetIdx] = temp;
-  notifyMemberUpdate();
+  const list = [...memberList.value];
+  [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+  return props.saveMembers(list);
 }
 
 function confirmDeleteMember(member) {
@@ -389,24 +385,14 @@ function confirmDeleteMember(member) {
   }
 
   if (confirm(`确认删除家庭成员【${name}】吗？删除后该成员将从所有筛选列表中移除。`)) {
-    memberList.value = memberList.value.filter(m => m.name !== name && m.id !== member.id);
-    notifyMemberUpdate();
+    return props.saveMembers(memberList.value.filter(m => m.id !== member.id));
   }
-}
-
-function notifyMemberUpdate() {
-  const names = memberList.value.map(m => m.name).filter(Boolean);
-  emit('update-members', {
-    familyMembers: deepClone(memberList.value),
-    members: names
-  });
 }
 
 // 暴露给外层 Modal 调用的方法与状态
 defineExpose({
   openAddMemberForm,
   isEditingMember,
-  notifyMemberUpdate,
   memberCount: () => memberList.value.length
 });
 </script>

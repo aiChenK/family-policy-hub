@@ -94,8 +94,7 @@
           :policies="policies"
           :vehicles="vehicles"
           :member-summary="memberSummary"
-          @update-members="$emit('update-members', $event)"
-          @cascade-rename="$emit('cascade-rename', $event)"
+          :save-members="saveMembers"
           @toast="$emit('toast', $event)"
         />
 
@@ -106,7 +105,7 @@
           :companies="companies"
           :vehicles="vehicles"
           :initial-focus-company="initialFocusCompany"
-          @update-companies="$emit('update-companies', $event)"
+          :save-companies="saveCompanies"
           @toast="$emit('toast', $event)"
         />
       </div>
@@ -134,6 +133,8 @@ import MemberTab from './member/MemberTab.vue';
 import CompanyTab from './member/CompanyTab.vue';
 
 const props = defineProps({
+  saveMembers: { type: Function, required: true },
+  saveCompanies: { type: Function, required: true },
   show: { type: Boolean, default: false },
   initialTab: { type: String, default: 'members' },
   initialFocusCompany: { type: String, default: '' },
@@ -147,9 +148,6 @@ const props = defineProps({
 
 const emit = defineEmits([
   'update:show',
-  'update-members',
-  'cascade-rename',
-  'update-companies',
   'toast'
 ]);
 
@@ -187,9 +185,6 @@ function triggerAddCompany() {
 }
 
 function handleClose() {
-  if (memberTabRef.value) {
-    memberTabRef.value.notifyMemberUpdate();
-  }
   emit('update:show', false);
 }
 </script>

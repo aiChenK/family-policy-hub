@@ -98,7 +98,7 @@
                   type="file"
                   ref="aiFileInputRef"
                   multiple
-                  accept=".pdf,image/*"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp,.gif"
                   class="hidden"
                   @change="handleAiFileSelect"
                 />
@@ -143,9 +143,13 @@
                     <i class="fa-solid fa-circle-check text-emerald-500"></i>
                     <span>保单信息识别成功！请核对以下提取明细：</span>
                   </span>
-                  <span class="text-xs text-slate-500">已自动归档 {{ aiParsedResult.fileCount || 1 }} 份电子原件</span>
+                  <span class="text-xs text-slate-500">已自动归档 {{ aiParsedResult.attachments.length }} 份电子原件</span>
                 </div>
 
+                <div v-if="aiParsedResult.failed.length" class="text-sm text-amber-800">
+                  未归档 {{ aiParsedResult.failed.map(f => f.name).join('、') }}
+                  <button type="button" class="underline" :disabled="aiParsing" @click="retryArchive">只补传失败件</button>
+                </div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div class="p-2 rounded-lg bg-slate-50 border border-slate-100">
                     <span class="text-slate-500 block text-xs">承保公司</span>
@@ -738,6 +742,10 @@ function handleAiFileSelect(e) {
 }
 
 async function parseFiles(files) {
+  if (files.length > 8 || files.reduce((sum, file) => sum + file.size, 0) > 60 * 1024 * 1024) {
+    alert('一次最多上传 8 个文件，合计不超过 60 MB');
+    return;
+  }
   for (const f of files) {
     if (f.size > 30 * 1024 * 1024) {
       alert(`文件 [${f.name}] 大小不能超过 30MB`);
@@ -755,7 +763,8 @@ async function parseFiles(files) {
     aiParsedResult.value = {
       policyData: res.policyData || {},
       attachments: res.attachments || [],
-      fileCount: files.length
+      subfolder: res.subfolder,
+      failed: (res.failed || []).map(item => files[item.index])
     };
   } catch (err) {
     console.error('[AI Parse Policy Error]', err);
@@ -765,7 +774,25 @@ async function parseFiles(files) {
   }
 }
 
+async function retryArchive() {
+  const result = aiParsedResult.value;
+  aiParsing.value = true;
+  try {
+    while (result.failed.length) {
+      const saved = await AppApi.uploadAttachment('vehicle', result.failed[0], result.subfolder);
+      result.attachments.push(saved);
+      result.failed.shift();
+    }
+  } catch (error) {
+    aiParseError.value = error.message;
+  } finally {
+    aiParsing.value = false;
+  }
+}
+
 function applyAiResult() {
+  if (aiParsing.value) return;
+  if (aiParsedResult.value?.failed.length && !confirm('仍有文件未归档，确认只采纳已成功的部分？')) return;
   if (!aiParsedResult.value?.policyData) return;
   const pd = aiParsedResult.value.policyData;
 

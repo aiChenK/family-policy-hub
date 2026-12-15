@@ -24,14 +24,11 @@ let isUnauthorizedListenerBound = false;
 function bindUnauthorizedListenerOnce() {
   if (isUnauthorizedListenerBound) return;
   AppApi.onUnauthorized(() => {
-    if (authState.value.required) {
-      if (globalSecurityClear) globalSecurityClear();
-      authToken.value = '';
-      authState.value.authenticated = false;
-      if (globalToast) {
-        globalToast('访问凭证已失效，系统已自动锁定保护', 'error');
-      }
-    }
+    authState.value.required = true;
+    globalSecurityClear?.();
+    authToken.value = '';
+    authState.value.authenticated = false;
+    globalToast?.('访问凭证已失效，系统已自动锁定保护', 'error');
   });
   isUnauthorizedListenerBound = true;
 }
@@ -83,7 +80,7 @@ export function useAuth({ onLoginSuccess, onSecurityClear, showToast } = {}) {
     authState.value.authenticated = false;
     authState.value.password = '';
     authState.value.error = '';
-    if (showToast) showToast('已锁定界面，隐私数据已全部销毁');
+    if (showToast) showToast('界面已锁定，待同步记录保留在本机');
   };
 
   return {

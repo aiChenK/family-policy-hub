@@ -1,73 +1,25 @@
-# -*- coding: utf-8 -*-
-"""
-数据存储层统一门面模块 (Facade)：
-将 JSON 结构化数据存储 (storage_json) 与物理附件安全管理 (storage_attachments) 统一暴露，
-确保所有历史调用方、路由模块与脚本 100% 平滑兼容无破坏。
-"""
+"""两个 HTTP 引擎共用的存储入口。"""
+from functools import partial
 
 from .storage_json import (
-    atomic_save_json,
-    load_policies_data,
-    load_history_data,
-    DEFAULT_INSURANCE_PHONES,
-    load_insurance_phones_data,
-    save_insurance_phones_data,
-    load_vehicles_data,
-    load_companies_data,
-    save_companies_data,
-    load_payment_records_data,
-    save_payment_records_data,
-    update_payment_confirmation,
-    get_aggregated_data,
-    save_aggregated_data
+    LOCK, TABLES, DataError, atomic_save_json, get_aggregated_data, get_queue_key,
+    save_changes, update_payment_confirmation, DEFAULT_INSURANCE_PHONES,
 )
-
 from .storage_attachments import (
-    format_file_size,
-    save_attachment_file,
-    save_attachment_bytes,
-    get_attachment_path,
-    resolve_download_filename,
-    delete_attachment_file,
-    get_all_referenced_attachments,
-    scan_orphan_attachments,
-    clean_orphan_attachments
+    format_file_size, save_attachment_file, save_attachment_bytes, get_attachment_path,
+    resolve_download_filename, get_all_referenced_attachments, scan_orphan_attachments,
+    clean_orphan_attachments,
 )
+from .storage_ai import load_ai_settings, get_safe_ai_settings, save_ai_settings, resolve_settings
 
-from .storage_ai import (
-    load_ai_settings,
-    get_safe_ai_settings,
-    save_ai_settings
-)
-
-__all__ = [
-    # JSON 结构化持久化
-    "atomic_save_json",
-    "load_policies_data",
-    "load_history_data",
-    "DEFAULT_INSURANCE_PHONES",
-    "load_insurance_phones_data",
-    "save_insurance_phones_data",
-    "load_vehicles_data",
-    "load_companies_data",
-    "save_companies_data",
-    "load_payment_records_data",
-    "save_payment_records_data",
-    "update_payment_confirmation",
-    "get_aggregated_data",
-    "save_aggregated_data",
-    # 物理附件与孤儿清理
-    "format_file_size",
-    "save_attachment_file",
-    "save_attachment_bytes",
-    "get_attachment_path",
-    "resolve_download_filename",
-    "delete_attachment_file",
-    "get_all_referenced_attachments",
-    "scan_orphan_attachments",
-    "clean_orphan_attachments",
-    # AI 引擎配置与管理
-    "load_ai_settings",
-    "get_safe_ai_settings",
-    "save_ai_settings"
-]
+# 旧分表入口也必须经过相同的版本检查和批次提交。
+load_policies_data = partial(get_aggregated_data, 'policies')
+load_history_data = partial(get_aggregated_data, 'history')
+load_vehicles_data = partial(get_aggregated_data, 'vehicles')
+load_companies_data = partial(get_aggregated_data, 'companies')
+load_payment_records_data = partial(get_aggregated_data, 'payment-records')
+load_insurance_phones_data = partial(get_aggregated_data, 'insurance-phones')
+save_companies_data = partial(save_changes, name='companies')
+save_payment_records_data = partial(save_changes, name='payment-records')
+save_insurance_phones_data = partial(save_changes, name='insurance-phones')
+save_aggregated_data = partial(save_changes, restore=True)

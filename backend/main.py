@@ -5,6 +5,7 @@
 """
 
 import os
+import signal
 import sys
 import webbrowser
 from http.server import ThreadingHTTPServer
@@ -34,6 +35,10 @@ def run_server():
     lan_ip = utils.get_lan_ip()
     port = config.PORT
     host = config.HOST
+    if not config.ACCESS_PASSWORD and host not in ('localhost', '127.0.0.1', '::1'):
+        print("[警告] 当前监听非本机地址且未设置访问密码，网络可达的设备均可读写家庭资料。建议配置 ACCESS_PASSWORD 和 HTTPS。")
+    if not os.path.isfile(os.path.join(config.DIST_DIR, 'index.html')):
+        print("[提示] 未找到前端产物，可运行 make build 或通过 make dev 使用开发服务器。")
     local_url = f"http://localhost:{port}"
     lan_url = f"http://{lan_ip}:{port}"
 
@@ -42,7 +47,7 @@ def run_server():
         utils.print_banner(engine_name, local_url, lan_url)
         app = create_fastapi_app()
         try:
-            uvicorn.run(app, host=host, port=port, log_level="info")
+            uvicorn.run(app, host=host, port=port, log_level="info", access_log=False)
         except KeyboardInterrupt:
             print("\n服务已安全退出。")
     else:
@@ -52,6 +57,8 @@ def run_server():
         try:
             httpd = ThreadingHTTPServer(server_address, StandardHandler)
         except OSError:
+            if os.environ.get('VITE_DEV'):
+                raise
             alt_port = port + 1
             print(f"端口 {port} 被占用，切换至端口 {alt_port}...")
             httpd = ThreadingHTTPServer((host, alt_port), StandardHandler)
@@ -59,24 +66,14 @@ def run_server():
             lan_url = f"http://{lan_ip}:{alt_port}"
 
         try:
-            if not os.environ.get('NO_BROWSER'):
-                webbrowser.open(local_url)
-        except Exception:
-            pass
-
-        try:
-            import signal
-            signal.signal(signal.SIGHUP, signal.SIG_IGN)
-        except Exception:
-            pass
-
-        try:
+            if not os.environ.get('NO_BROWSER') and not webbrowser.open(local_url):
+                print(f'请手动打开 {local_url}')
+            if hasattr(signal, 'SIGHUP'):
+                signal.signal(signal.SIGHUP, signal.SIG_IGN)
             httpd.serve_forever()
         except KeyboardInterrupt:
             print("\n服务已安全退出。")
-            httpd.server_close()
-        except Exception as e:
-            print(f"\n服务异常退出: {e}")
+        finally:
             httpd.server_close()
 
 

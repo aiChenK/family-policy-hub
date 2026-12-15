@@ -32,6 +32,27 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify frontend and audit dependencies
+        working-directory: frontend
+        run: |
+          npm ci
+          node --test src/utils/payment-schedule.test.js
+          npm audit
+          npm run build
+          for dir in cmaps standard_fonts iccs wasm; do test -d "dist/pdfjs/$dir"; done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify both API adapters and audit pinned Python packages
+        run: |
+          python -m pip install -r backend/requirements.txt -c backend/requirements.lock
+          python -m compileall -q backend
+          python -c 'from backend.app_standard import StandardHandler; from backend.app_fastapi import create_fastapi_app; create_fastapi_app()'
+          pipx run pip-audit --no-deps --disable-pip -r backend/requirements.lock
+
       - name: Set lowercase image name
         id: image
         run: echo "name=$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT

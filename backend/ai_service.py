@@ -36,31 +36,34 @@ except ImportError:
     HAS_REQUESTS = False
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _send_http_post(url: str, headers: dict, data: dict, timeout: int = 60) -> tuple:
     """底层通用 HTTP POST 请求封装（优先 requests，降级 urllib）"""
     json_bytes = json.dumps(data, ensure_ascii=False).encode('utf-8')
     if HAS_REQUESTS:
         try:
-            resp = requests.post(url, headers=headers, json=data, timeout=timeout)
-            return resp.status_code, resp.text
+            with requests.post(url, headers=headers, data=json_bytes, timeout=timeout, allow_redirects=False) as resp:
+                return resp.status_code, resp.text
         except requests.exceptions.Timeout:
             raise RuntimeError(f"请求 AI 服务超时（超过 {timeout} 秒）")
         except requests.exceptions.RequestException as e:
-            raise RuntimeError(f"网络请求失败: {e}")
+            raise RuntimeError("网络请求失败") from e
     else:
         req = urllib.request.Request(url, data=json_bytes, headers=headers, method='POST')
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as response:
+            with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as response:
                 status_code = response.getcode()
                 body = response.read().decode('utf-8')
                 return status_code, body
         except urllib.error.HTTPError as e:
-            err_body = e.read().decode('utf-8', errors='ignore')
-            return e.code, err_body
+            with e:
+                return e.code, ''
         except urllib.error.URLError as e:
-            raise RuntimeError(f"网络连接异常: {e.reason}")
-        except Exception as e:
-            raise RuntimeError(f"请求失败: {e}")
+            raise RuntimeError('网络连接异常') from e
 
 
 def test_ai_connection(settings: dict) -> dict:
@@ -102,12 +105,6 @@ def test_ai_connection(settings: dict) -> dict:
                 "message": f"连接成功！模型 [{model}] 响应正常 (耗时 {duration_ms}ms)"
             }
         else:
-            try:
-                err_data = json.loads(body_text)
-                err_msg = err_data.get("error", {}).get("message", body_text)
-            except Exception:
-                err_msg = body_text[:300]
-            
             hint = ""
             if status_code == 401:
                 hint = " (API Key 无效或未授权)"
@@ -119,12 +116,12 @@ def test_ai_connection(settings: dict) -> dict:
             return {
                 "success": False,
                 "statusCode": status_code,
-                "message": f"连接失败 HTTP {status_code}{hint}: {err_msg}"
+                "message": f"连接失败 HTTP {status_code}{hint}"
             }
-    except Exception as e:
+    except (OSError, RuntimeError, ValueError):
         return {
             "success": False,
-            "message": f"测试连接异常: {str(e)}"
+            "message": "连接失败，请检查地址和网络后重试"
         }
 
 
@@ -138,54 +135,53 @@ def extract_file_content(filename: str, file_bytes: bytes) -> dict:
         # 优先通过 fitz 读取
         if HAS_FITZ:
             try:
-                doc = fitz.open(stream=file_bytes, filetype="pdf")
-                # 车险保单的核心数据 99% 在第 1 页，最多跨至第 2 页，第 3 页以后均为法律释义与通用条款
-                extracted_pages = []
-                max_pages = min(len(doc), 2)
-                for p_idx in range(max_pages):
-                    raw_text = doc[p_idx].get_text()
-                    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
-                    cleaned_page = "\n".join(lines)
-                    
-                    # 智能条款熔断：如果第2页全篇为法律条款且不再包含保费/单号/投保人信息，提前终止
-                    if p_idx > 0 and ("保险条款" in cleaned_page or "总则" in cleaned_page) and not ("保费" in cleaned_page or "保险单号" in cleaned_page or "号牌号码" in cleaned_page):
-                        break
+                with fitz.open(stream=file_bytes, filetype="pdf") as doc:
+                    # 车险保单的核心数据 99% 在第 1 页，最多跨至第 2 页，第 3 页以后均为法律释义与通用条款
+                    extracted_pages = []
+                    max_pages = min(len(doc), 2)
+                    for p_idx in range(max_pages):
+                        raw_text = doc[p_idx].get_text()
+                        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+                        cleaned_page = "\n".join(lines)
 
-                    if cleaned_page:
-                        extracted_pages.append(f"--- 第 {p_idx+1} 页 ---\n" + cleaned_page)
+                        # 智能条款熔断：如果第2页全篇为法律条款且不再包含保费/单号/投保人信息，提前终止
+                        if p_idx > 0 and ("保险条款" in cleaned_page or "总则" in cleaned_page) and not ("保费" in cleaned_page or "保险单号" in cleaned_page or "号牌号码" in cleaned_page):
+                            break
 
-                    # 若第 1 页已完整包含保单号、起止期间及保费合计，无需继续拉取后续条款页
-                    if "保险单号" in cleaned_page and ("保险费合计" in cleaned_page or "保费合计" in cleaned_page or "当年应缴" in cleaned_page):
-                        break
+                        if cleaned_page:
+                            extracted_pages.append(f"--- 第 {p_idx+1} 页 ---\n" + cleaned_page)
 
-                text_content = "\n\n".join(extracted_pages)
+                        # 若第 1 页已完整包含保单号、起止期间及保费合计，无需继续拉取后续条款页
+                        if "保险单号" in cleaned_page and ("保险费合计" in cleaned_page or "保费合计" in cleaned_page or "当年应缴" in cleaned_page):
+                            break
 
-                # 若提取到的文本足够多（>80字符），判定为矢量文本电子保单
-                if len(text_content.strip()) > 80:
-                    return {
-                        "type": "text",
-                        "content": text_content[:4000],
-                        "filename": filename
-                    }
-                
-                # 若提取文本极少，说明是扫描件 PDF，仅渲染第 1 页为高清图片传给多模态
-                if len(doc) > 0:
-                    pix = doc[0].get_pixmap(dpi=150)
-                    img_bytes = pix.tobytes("png")
-                    b64_str = base64.b64encode(img_bytes).decode('utf-8')
-                    return {
-                        "type": "image",
-                        "content": b64_str,
-                        "mime": "image/png",
-                        "filename": filename
-                    }
-            except Exception as e:
-                print(f"[WARN] fitz 解析 PDF 异常: {e}")
+                    text_content = "\n\n".join(extracted_pages)
+
+                    # 若提取到的文本足够多（>80字符），判定为矢量文本电子保单
+                    if len(text_content.strip()) > 80:
+                        return {
+                            "type": "text",
+                            "content": text_content[:4000],
+                            "filename": filename
+                        }
+
+                    # 若提取文本极少，说明是扫描件 PDF，仅渲染第 1 页为高清图片传给多模态
+                    if len(doc) > 0:
+                        pix = doc[0].get_pixmap(dpi=150)
+                        img_bytes = pix.tobytes("png")
+                        b64_str = base64.b64encode(img_bytes).decode('utf-8')
+                        return {
+                            "type": "image",
+                            "content": b64_str,
+                            "mime": "image/png",
+                            "filename": filename
+                        }
+            except (RuntimeError, ValueError, OSError) as e:
+                print(f"[WARN] fitz 解析 PDF 异常: {type(e).__name__}")
 
         # 1.2 采用纯 Python pypdf 提取文本与内嵌图像 (零 C 编译依赖，完全兼容 Alpine/ARM64)
-        if HAS_PYPDF or True:
+        if HAS_PYPDF:
             try:
-                import pypdf
                 reader = pypdf.PdfReader(io.BytesIO(file_bytes))
                 texts = []
                 max_pages = min(len(reader.pages), 2)
@@ -222,8 +218,8 @@ def extract_file_content(filename: str, file_bytes: bytes) -> dict:
                         "mime": mime,
                         "filename": filename
                     }
-            except Exception as e:
-                print(f"[WARN] pypdf 解析 PDF 异常: {e}")
+            except (pypdf.errors.PyPdfError, ValueError, OSError, KeyError, IndexError, ImportError) as e:
+                print(f"[WARN] pypdf 解析 PDF 异常: {type(e).__name__}")
 
         # 若提取不到文字且无法解析内嵌图片
         if text_content.strip():
@@ -307,21 +303,15 @@ def _clean_json_response(raw_text: str) -> dict:
         if match:
             text = match.group(1).strip()
     try:
-        data = json.loads(text)
-        if isinstance(data, dict):
-            return data
-    except Exception:
-        # 尝试寻找首个 { 和最后一个 }
-        start = text.find('{')
-        end = text.rfind('}')
-        if start != -1 and end != -1 and end > start:
-            try:
-                data = json.loads(text[start:end+1])
-                if isinstance(data, dict):
-                    return data
-            except Exception:
-                pass
-    raise RuntimeError(f"模型未返回有效 JSON 数据: {raw_text[:200]}")
+        result = json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find('{'), text.rfind('}')
+        if start < 0 or end <= start:
+            raise RuntimeError("模型未返回有效 JSON 数据")
+        result = json.loads(text[start:end+1])
+    if not isinstance(result, dict):
+        raise RuntimeError("模型未返回 JSON 对象")
+    return result
 
 
 def parse_policy_files(file_items: list, settings: dict) -> dict:
@@ -396,13 +386,7 @@ def parse_policy_files(file_items: list, settings: dict) -> dict:
     # 发起请求
     status_code, body_text = _send_http_post(endpoint, headers, payload, timeout=timeout)
     if status_code != 200:
-        err_msg = body_text
-        try:
-            err_json = json.loads(body_text)
-            err_msg = err_json.get("error", {}).get("message", body_text)
-        except Exception:
-            pass
-        raise RuntimeError(f"AI 服务调用失败 (HTTP {status_code}): {err_msg}")
+        raise RuntimeError(f"AI 服务调用失败 (HTTP {status_code})")
 
     # 解析 LLM 返回
     resp_json = json.loads(body_text)

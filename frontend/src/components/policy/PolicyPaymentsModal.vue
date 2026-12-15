@@ -60,21 +60,21 @@
 
           <!-- 待缴/预测 -->
           <div class="bg-white p-2.5 rounded-xl border border-slate-200/80">
-            <span class="text-slate-500 text-xs block">未到期待缴</span>
+            <span class="text-slate-500 text-xs block">{{ renewal ? '本期待缴' : '待缴保费' }}</span>
             <div class="text-base font-semibold text-slate-700 font-mono mt-0.5">
               ¥{{ formatMoney(totalUpcomingAmount) }}
             </div>
-            <span class="text-xs text-slate-500 mt-0.5 block">剩余 {{ upcomingRecords.length }} 期预测</span>
+            <span class="text-xs text-slate-500 mt-0.5 block">待缴 {{ upcomingRecords.length }} 笔</span>
           </div>
 
           <!-- 标保期次 -->
           <div class="bg-white p-2.5 rounded-xl border border-slate-200/80">
-            <span class="text-slate-500 text-xs block">标准期缴保费</span>
+            <span class="text-slate-500 text-xs block">{{ premiumLabel(policy) }}</span>
             <div class="text-base font-semibold text-slate-900 font-mono mt-0.5">
               ¥{{ formatMoney(policy.premium) }}
             </div>
             <span class="text-xs text-slate-500 mt-0.5 block">
-              {{ policy.paymentYears > 1 ? `交 ${policy.paymentYears} 年` : '一年期消费险' }} · {{ policy.paymentMonthDay || '按期' }}
+              首期 {{ policy.paymentMonthDay || policy.startDate?.slice(5) }}
             </span>
           </div>
 
@@ -84,7 +84,7 @@
             :class="unpaidRecords.length > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-white border-slate-200/80 text-slate-600'"
           >
             <span class="text-xs block" :class="unpaidRecords.length > 0 ? 'text-rose-600 font-bold' : 'text-slate-500'">
-              {{ unpaidRecords.length > 0 ? '扣费异常警示' : '长期缴费进度' }}
+              {{ unpaidRecords.length > 0 ? '扣费异常警示' : '缴费进度' }}
             </span>
             <div v-if="unpaidRecords.length > 0" class="text-base font-semibold text-rose-700 font-mono mt-0.5">
               {{ unpaidRecords.length }} 笔异常
@@ -93,16 +93,21 @@
               {{ paymentProgress }}%
             </div>
             <span class="text-xs block mt-0.5 truncate" :class="unpaidRecords.length > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'">
-              {{ unpaidRecords.length > 0 ? '需核验银行卡余额' : `已完成 ${paidRecords.length}/${totalPlanPeriods} 期` }}
+              {{ unpaidRecords.length > 0 ? '需核验银行卡余额' : `已完成 ${completedPeriods}/${totalPlanPeriods} 期` }}
             </span>
           </div>
+        </div>
+
+        <div v-if="renewal" class="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-sky-900">
+          <span><i class="fa-regular fa-calendar mr-1"></i>续保日 {{ renewal.dueDate }} · {{ renewal.diffDays < 0 ? '已到期，待核实' : '未计入待缴' }}</span>
+          <button class="rounded-lg px-3 font-medium bg-sky-100 hover:bg-sky-200" @click="$emit('renew', renewal)">登记续保</button>
         </div>
 
         <!-- 长期险进度条 (期数大于1年时显示) -->
         <div v-if="totalPlanPeriods > 1" class="mt-3 pt-2.5 border-t border-slate-200/60">
           <div class="flex justify-between text-xs text-slate-500 mb-1">
-            <span>缴费年限进度</span>
-            <span class="font-mono text-slate-700 font-medium">已记账 {{ paidRecords.length }} 期 / 共 {{ totalPlanPeriods }} 期 ({{ paymentProgress }}%)</span>
+            <span>合同缴费进度</span>
+            <span class="font-mono text-slate-700 font-medium">已记账 {{ completedPeriods }} 期 / 共 {{ totalPlanPeriods }} 期 ({{ paymentProgress }}%)</span>
           </div>
           <div class="w-full bg-slate-200/80 h-2 rounded-full overflow-hidden">
             <div
@@ -153,12 +158,12 @@
         <div class="flex items-center space-x-2">
           <button
             type="button"
-            @click="openAddRecord"
+            @click="$emit('add-record')"
             class="inline-flex items-center space-x-1 px-2.5 py-1 text-xs font-medium rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition cursor-pointer"
-            title="为当前保单登记新一期续保或补录扣费"
+            title="为当前保单补录缴费"
           >
             <i class="fa-solid fa-plus text-xs"></i>
-            <span>登记/补录</span>
+            <span>补录缴费</span>
           </button>
           <button
             type="button"
@@ -170,86 +175,6 @@
             <span>前往台账</span>
           </button>
         </div>
-      </div>
-
-      <!-- 单期内联修改 / 补录表单抽屉 (展开时显示) -->
-      <div v-if="editingRecord" ref="editor" class="bg-amber-50/70 border-b border-amber-200/80 p-4">
-        <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center space-x-1.5 text-xs font-bold text-amber-900">
-            <i class="fa-solid fa-pen-to-square text-amber-600"></i>
-            <span>{{ isAddingNew ? `登记新期数续费 (${editingRecord.year}年)` : `修改流水：${editingRecord.year} 年度 (第 ${editingRecord.periodIndex} 期)` }}</span>
-          </div>
-          <button @click="cancelEdit" class="text-amber-700 hover:text-amber-900 text-xs p-0.5 cursor-pointer">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-
-        <form @submit.prevent="submitRecordEdit" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-          <div>
-            <label class="block font-medium text-slate-700 mb-1">扣费年份</label>
-            <input
-              v-model.number="editingRecord.year"
-              type="number"
-              min="2000"
-              max="2050"
-              required
-              class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-          <div>
-            <label class="block font-medium text-slate-700 mb-1">实缴保费金额 (¥)</label>
-            <input
-              v-model.number="editingRecord.paidAmount"
-              type="number"
-              step="0.01"
-              min="0"
-              required
-              class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-          <div>
-            <label class="block font-medium text-slate-700 mb-1">实际缴费扣款日期</label>
-            <input
-              v-model="editingRecord.paidDate"
-              type="date"
-              class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-          <div>
-            <label class="block font-medium text-slate-700 mb-1">状态</label>
-            <select
-              v-model="editingRecord.paid"
-              class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-              :class="editingRecord.paid ? 'text-emerald-700' : 'text-rose-700'"
-            >
-              <option :value="true">已完成扣费 (实缴)</option>
-              <option :value="false">扣款失败 / 异常</option>
-            </select>
-          </div>
-          <div class="sm:col-span-3">
-            <label class="block font-medium text-slate-700 mb-1">流水备注 / 扣款凭据说明</label>
-            <input
-              v-model="editingRecord.note"
-              placeholder="如：建行尾号8888自动代扣、已核对账单..."
-              class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
-          </div>
-          <div class="flex items-end space-x-2">
-            <button
-              type="submit"
-              class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-1.5 px-3 rounded-lg font-bold text-xs transition cursor-pointer"
-            >
-              保存流水
-            </button>
-            <button
-              type="button"
-              @click="cancelEdit"
-              class="bg-white border border-slate-200 text-slate-600 py-1.5 px-3 rounded-lg font-medium text-xs hover:bg-slate-100 transition cursor-pointer"
-            >
-              取消
-            </button>
-          </div>
-        </form>
       </div>
 
       <!-- 流水明细列表区域 -->
@@ -281,8 +206,8 @@
               <div class="flex items-center space-x-2 flex-wrap gap-y-1">
                 <span class="font-bold text-xs text-slate-900 font-mono">
                   {{ item.year }} 年度
-                  <span v-if="item.periodIndex && policy.paymentYears > 1" class="text-slate-500 font-normal">
-                    (第 {{ item.periodIndex }} 期)
+                  <span class="text-slate-500 font-normal">
+                    {{ periodLabel(item) }}
                   </span>
                 </span>
                 <!-- 状态 Badge -->
@@ -352,9 +277,9 @@
               <button
                 type="button"
                 v-else
-                @click="$emit('toggle-confirm', item, true)"
+                @click="item.status === 'upcoming' ? $emit('edit-record', item, true) : $emit('toggle-confirm', item, true)"
                 class="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold transition text-xs cursor-pointer"
-                title="一键标记为已自动代扣/已缴费"
+                title="核对本期缴费"
               >
                 确认已缴
               </button>
@@ -362,22 +287,21 @@
               <!-- 编辑单期明细 -->
               <button
                 type="button"
-                @click="startEdit(item)"
+                @click="$emit('edit-record', item)"
                 class="p-1.5 text-slate-500 hover:text-sky-700 hover:bg-sky-50 rounded-lg transition cursor-pointer"
                 title="修改该期扣款金额、日期或备注"
               >
                 <i class="fa-regular fa-pen-to-square"></i>
               </button>
 
-              <!-- 剔除/断缴 (仅限未缴或异常) -->
               <button
                 v-if="item.status !== 'paid'"
                 type="button"
-                @click="confirmSkip(item)"
-                class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                title="标记断缴并从台账中彻底剔除"
+                @click="$emit('skip-record', item)"
+                class="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg transition cursor-pointer"
+                title="忽略本期，可在台账的“更多”中恢复"
               >
-                <i class="fa-regular fa-trash-can"></i>
+                忽略本期
               </button>
             </div>
           </div>
@@ -403,9 +327,11 @@
 
 <script setup>
 import { ref, computed, watch } from 'vue';
-import { formatMoney, getTypeBadgeClass, getTodayStr } from '../../utils/helpers.js';
+import { formatMoney, getTypeBadgeClass } from '../../utils/helpers.js';
+import { periodLabel, premiumLabel } from '../../utils/payment-schedule.js';
 
 const props = defineProps({
+  renewal: Object,
   policy: {
     type: Object,
     default: null
@@ -416,13 +342,10 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['close', 'toggle-confirm', 'save-record', 'skip-record', 'navigate-to-ledger']);
+const emit = defineEmits(['close', 'toggle-confirm', 'add-record', 'edit-record', 'skip-record', 'navigate-to-ledger', 'renew']);
 
 const filterStatus = ref('all');
-const editingRecord = ref(null);
-const editor = ref(null);
-watch(editingRecord, () => editor.value?.scrollIntoView({ block: 'nearest' }), { flush: 'post' });
-const isAddingNew = ref(false);
+watch(() => props.policy, () => { filterStatus.value = 'all'; });
 
 // 提取当前保单的所有缴费排期与历史流水
 const policyPayments = computed(() => {
@@ -440,20 +363,11 @@ const unpaidRecords = computed(() => policyPayments.value.filter(s => s.status =
 const totalPaidAmount = computed(() => paidRecords.value.reduce((sum, s) => sum + (Number(s.premium) || 0), 0));
 const totalUpcomingAmount = computed(() => upcomingRecords.value.reduce((sum, s) => sum + (Number(s.premium) || 0), 0));
 
-const totalPlanPeriods = computed(() => {
-  if (!props.policy) return 1;
-  const pYears = Number(props.policy.paymentYears) || 1;
-  return pYears;
-});
-
-const paymentProgress = computed(() => {
-  const total = totalPlanPeriods.value;
-  if (total <= 1) {
-    return paidRecords.value.length > 0 ? 100 : 0;
-  }
-  const ratio = (paidRecords.value.length / total) * 100;
-  return Math.min(100, Math.round(ratio));
-});
+const plan = computed(() => policyPayments.value.filter(item => !item.isSupplement));
+const totalPlanPeriods = computed(() => plan.value.length);
+const completedPeriods = computed(() => plan.value.filter(item => item.isPaid).length);
+const paymentProgress = computed(() => totalPlanPeriods.value
+  ? Math.round(completedPeriods.value / totalPlanPeriods.value * 100) : 0);
 
 const filteredPayments = computed(() => {
   if (filterStatus.value === 'all') return policyPayments.value;
@@ -470,71 +384,6 @@ function getStatusIconClass(item) {
   if (item.status === 'paid') return 'bg-emerald-100 text-emerald-700';
   if (item.status === 'unpaid') return 'bg-rose-100 text-rose-700';
   return 'bg-slate-100 text-slate-500';
-}
-
-function startEdit(item) {
-  isAddingNew.value = false;
-  editingRecord.value = {
-    key: item.key,
-    policyId: item.policyId,
-    year: item.year,
-    paid: item.status === 'paid',
-    paidAmount: item.premium,
-    paidDate: item.paidDate || item.dueDate || getTodayStr(),
-    note: item.note || '',
-    periodIndex: item.periodIndex
-  };
-}
-
-function openAddRecord() {
-  if (!props.policy) return;
-  isAddingNew.value = true;
-  // 智能推断下一个需要补录或续保的年份
-  const currentYear = new Date().getFullYear();
-  const existingYears = policyPayments.value.map(p => p.year);
-  const nextYear = existingYears.length > 0 ? Math.max(...existingYears) + 1 : currentYear;
-
-  editingRecord.value = {
-    key: `p_${props.policy.id}_${nextYear}`,
-    policyId: props.policy.id,
-    year: nextYear,
-    paid: true,
-    paidAmount: Number(props.policy.premium) || 0,
-    paidDate: getTodayStr(),
-    note: '提前续保登记 / 流水补录',
-    periodIndex: existingYears.length + 1
-  };
-}
-
-function cancelEdit() {
-  editingRecord.value = null;
-  isAddingNew.value = false;
-}
-
-function submitRecordEdit() {
-  if (!editingRecord.value) return;
-  const targetYear = Number(editingRecord.value.year);
-  const originalKey = editingRecord.value.key;
-  const standardKey = `p_${editingRecord.value.policyId}_${targetYear}`;
-
-  emit('save-record', {
-    key: standardKey,
-    oldKey: (!isAddingNew.value && originalKey && originalKey !== standardKey) ? originalKey : undefined,
-    policyId: editingRecord.value.policyId,
-    year: targetYear,
-    paid: editingRecord.value.paid,
-    paidAmount: Number(editingRecord.value.paidAmount) || 0,
-    paidDate: editingRecord.value.paidDate,
-    note: editingRecord.value.note
-  });
-  editingRecord.value = null;
-  isAddingNew.value = false;
-}
-
-function confirmSkip(item) {
-  if (confirm(`确认将《${item.name}》(${item.year}年) 标记为断缴并从台账中彻底剔除吗？\n\n剔除后该年份将不再计入家庭保费支出统计。`)) {
-    emit('skip-record', item);
-  }
 }
 
 function navigateToLedger() {

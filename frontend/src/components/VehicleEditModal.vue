@@ -213,7 +213,7 @@
             <label class="cursor-pointer inline-flex items-center space-x-1 px-3 py-1.5 bg-sky-50 text-sky-700 hover:bg-sky-100 rounded-xl text-xs font-semibold border border-sky-200 transition">
               <i class="fa-solid" :class="uploading ? 'fa-spinner fa-spin' : 'fa-arrow-up-from-bracket'"></i>
               <span>{{ uploading ? '上传中...' : '上传行驶证/照片' }}</span>
-              <input type="file" accept=".pdf,image/*" class="hidden" @change="handleFileUpload" :disabled="uploading" />
+              <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif" class="hidden" @change="handleFileUpload" :disabled="uploading" />
             </label>
           </div>
 
@@ -380,6 +380,10 @@ function handleSave() {
     alert('请填写品牌型号');
     return;
   }
+  const matches = props.companies.filter(c => c.name === props.formData.companyName);
+  if (props.formData.isCompany && matches.length > 1) return alert('同名企业无法确定归属，请先核对');
+  props.formData.companyId = props.formData.isCompany ? matches[0]?.id : undefined;
+  if (!props.formData.isCompany) props.formData.companyName = '';
   emit('save');
 }
 
@@ -402,21 +406,15 @@ async function handleFileUpload(event) {
     props.formData.attachments.push(att);
   } catch (err) {
     console.error('[Upload Vehicle File]', err);
-    uploadError.value = '上传失败，请重试';
+    uploadError.value = err.message || '上传失败，请重试';
   } finally {
     uploading.value = false;
     event.target.value = '';
   }
 }
 
-async function removeAttachment(index) {
+function removeAttachment(index) {
   if (!props.formData.attachments) return;
-  const att = props.formData.attachments[index];
-  if (att && att.storedName) {
-    try {
-      await AppApi.deleteAttachment('vehicle', att.storedName);
-    } catch (_) {}
-  }
   props.formData.attachments.splice(index, 1);
   if (editingAttIndex.value === index) {
     cancelEditAttName();

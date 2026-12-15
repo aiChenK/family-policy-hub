@@ -54,7 +54,7 @@ load_dotenv(os.path.join(PROJECT_ROOT, '.env'))
 ACCESS_PASSWORD = os.environ.get('ACCESS_PASSWORD', '').strip()
 PORT = int(os.environ.get('PORT', '8088'))
 HOST = os.environ.get('HOST', '0.0.0.0')
-SECRET_SALT = os.environ.get('SECRET_SALT', 'family_insurance_vault_salt_2026')
+SECRET_SALT = os.environ.get('SECRET_SALT', '')
 
 
 # ==================== 4. 初始化目录结构 ====================

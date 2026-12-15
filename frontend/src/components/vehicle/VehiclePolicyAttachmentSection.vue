@@ -9,7 +9,7 @@
       <label class="cursor-pointer inline-flex items-center space-x-1 px-3 py-1.5 bg-sky-50 text-sky-700 hover:bg-sky-100 rounded-xl text-xs font-semibold border border-sky-200 transition shadow-2xs">
         <i class="fa-solid" :class="uploading ? 'fa-spinner fa-spin' : 'fa-arrow-up-from-bracket'"></i>
         <span>{{ uploading ? '上传中...' : '上传保单凭证' }}</span>
-        <input type="file" accept=".pdf,image/*" class="hidden" @change="handleFileUpload" :disabled="uploading" />
+        <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif" class="hidden" @change="handleFileUpload" :disabled="uploading" />
       </label>
     </div>
 
@@ -163,21 +163,15 @@ async function handleFileUpload(event) {
     props.form.attachments.push(att);
   } catch (err) {
     console.error('[Upload Vehicle Policy File]', err);
-    alert('上传保单凭证失败，请重试');
+    alert(err.message || '上传保单凭证失败，请重试');
   } finally {
     uploading.value = false;
     event.target.value = '';
   }
 }
 
-async function removeAttachment(index) {
+function removeAttachment(index) {
   if (!props.form.attachments) return;
-  const att = props.form.attachments[index];
-  if (att && att.storedName) {
-    try {
-      await AppApi.deleteAttachment('vehicle', att.storedName);
-    } catch (_) {}
-  }
   props.form.attachments.splice(index, 1);
   if (editingAttIndex.value === index) {
     cancelEditAttName();

@@ -1,20 +1,24 @@
 <template>
   <div class="min-h-screen bg-slate-50 text-slate-800 flex flex-col">
+    <div v-if="loadError" class="m-auto p-6 text-center text-slate-700">
+      <p>{{ loadError }}</p>
+      <button class="mt-4 px-4 py-2 rounded-lg bg-sky-700 text-white" @click="initialize">重新连接</button>
+    </div>
     <!-- 0. 访问安全保护遮罩层 (全屏拦截未认证访问) -->
     <AuthLock
-      v-if="authState?.required && !authState?.authenticated"
+      v-else-if="authState?.required && !authState?.authenticated"
       :auth-state="authState"
       @login="handleLogin"
     />
 
     <!-- 1. 认证通过或免密系统视图主体 -->
-    <template v-else-if="isSystemUnlocked">
+    <template v-else-if="isSystemUnlocked && meta">
       <!-- 顶部全局导航栏 -->
       <HeaderNav
         :tabs="tabs"
         :current-tab="currentTab"
         :is-api-connected="isApiConnected"
-        :saving="saving"
+        :saving="saving || savingPayment"
         :auth-state="authState"
         :member-count="(data.members || []).length"
         :covered-member-count="coveredMembersCount"
@@ -32,8 +36,18 @@
         @export-json="handleExportJson"
         @export-ics="handleExportIcs"
         @import-json="handleImportJson"
-        @logout="handleLogout"
+        @logout="lockApp"
       />
+
+      <div v-if="meta.issues.length" class="bg-amber-50 text-amber-900 p-3 text-sm">
+        数据只读，请恢复以下文件后重新加载。{{ meta.issues.join('、') }}
+      </div>
+      <div v-if="queueError || pendingPayments.length" class="bg-amber-50 text-amber-900 p-3 text-sm">
+        {{ queueError || `本机有 ${pendingPayments.length} 笔缴费待核对，未自动同步` }}
+        <button v-if="!queueError" class="ml-3 underline" @click="syncPayments">核对并同步</button>
+        <button class="ml-3 underline" @click="exportQueue">导出暂存副本</button>
+        <button class="ml-3 underline" @click="discardQueue">丢弃本机暂存</button>
+      </div>
 
       <!-- 主视图路由容器 -->
       <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
@@ -42,8 +56,10 @@
           v-if="currentTab === 'dashboard'"
           :unpaid-count="unpaidCount"
           :unpaid-amount="unpaidAmount"
+          :today="getTodayStr(today)"
           :near-due-count="nearDueCount"
           :near-due-amount="nearDueAmount"
+          :near-renewals="nearRenewals"
           :upcoming-count="upcomingCount"
           :upcoming-amount="upcomingAmount"
           :active-annual-premium="activeAnnualPremium"
@@ -64,11 +80,11 @@
           :members="data.members || []"
           :covered-member-count="coveredMembersCount"
           :is-all-covered="isAllCovered"
-          :member-summary="data.memberSummary || {}"
+          :member-summary="memberSummary"
           :all-payment-schedule="allPaymentSchedule"
           :all-policies="data.policies || []"
           @navigate-to-payments="navigateToPayments"
-          @navigate-to-calendar="currentTab = 'calendar'"
+          @navigate-to-calendar="openNearCalendar"
           @navigate-to-pending-payments="navigateToPayments('upcoming')"
           @navigate-to-vehicles="navigateToVehicles"
           @select-member-filter="selectMemberFilter"
@@ -98,8 +114,9 @@
           :companies="data.companies || []"
           :phone-config="phoneConfig"
           :initial-filter-status="vehicleInitialFilterStatus"
+          :today="getTodayStr(today)"
           :ai-settings="aiSettings"
-          @save-vehicles="handleSaveVehicles"
+          :save-vehicles="handleSaveVehicles"
           @open-companies="openMemberModal('companies')"
           @view-company="openMemberModal('companies', $event)"
           @open-ai-settings="showAiModal = true"
@@ -108,23 +125,27 @@
         <!-- Tab 4: 历年缴费台账与支出流水 -->
         <PaymentsView
           v-else-if="currentTab === 'payments'"
-          :all-payment-schedule="allPaymentSchedule"
-          :policies="data.policies || []"
+          :all-payment-schedule="ledgerRows"
+          :pending-count="pendingPayments.length"
+          :saving="saving || savingPayment"
+          :current-year="today.getFullYear()"
           :members="data.members || []"
           :vehicles="data.vehicles || []"
-          :paid-records-count="paidRecordsCount"
-          :upcoming-count="upcomingCount"
-          :unpaid-records-count="unpaidCount"
           :default-filter-status="paymentInitialFilterStatus"
+          @sync="syncPayments"
           @toggle-confirm="togglePaymentConfirm"
-          @save-record="savePaymentRecordDetail"
-          @skip-record="skipPaymentRecord"
+          @add-record="openPaymentEditor()"
+          @renew="confirmRenewal"
+          @edit-record="openPaymentEditor"
+          @skip-record="skipTarget = $event"
         />
 
         <!-- Tab 5: 缴费日历 -->
         <CalendarView
           v-else-if="currentTab === 'calendar'"
           :calendar-groups="calendarGroups"
+          :near="nearCalendar"
+          @show-year="nearCalendar = false"
           @export-ics="handleExportIcs"
         />
 
@@ -153,12 +174,36 @@
       <!-- 保单专属缴费流水与排期台账模态框 -->
       <PolicyPaymentsModal
         :policy="activePaymentsPolicy"
+        :inert="saving || savingPayment || undefined"
         :all-payment-schedule="allPaymentSchedule"
+        :renewal="renewals.find(item => item.policyId === activePaymentsPolicy?.id)"
+        @renew="confirmRenewal"
         @close="closePolicyPayments"
         @toggle-confirm="togglePaymentConfirm"
-        @save-record="savePaymentRecordDetail"
-        @skip-record="skipPaymentRecord"
+        @add-record="openPaymentEditor(null, false, activePaymentsPolicy)"
+        @edit-record="openPaymentEditor"
+        @skip-record="skipTarget = $event"
         @navigate-to-ledger="handleNavigateToLedger"
+      />
+
+      <PaymentRecordModal
+        v-if="paymentEditor"
+        v-bind="paymentEditor"
+        :saving="saving || savingPayment"
+        :policies="data.policies"
+        :schedule="ledgerRows"
+        @renew="confirmRenewal"
+        @close="paymentEditor = null"
+        @save="savePaymentRecordDetail"
+        @skip="skipTarget = $event"
+      />
+
+      <PaymentSkipDialog
+        v-if="skipTarget"
+        :item="skipTarget"
+        :saving="saving || savingPayment"
+        @close="skipTarget = null"
+        @confirm="skipPaymentRecord"
       />
 
       <!-- 保单录入与编辑模态框 -->
@@ -184,7 +229,7 @@
         :show="showPhoneModal"
         :phone-config="phoneConfig"
         @update:show="showPhoneModal = $event"
-        @save="handleSavePhones"
+        :save-phones="handleSavePhones"
       />
 
       <!-- 家庭成员与企业主体综合配置模态框 -->
@@ -197,11 +242,10 @@
         :policies="data.policies || []"
         :vehicles="data.vehicles || []"
         :companies="data.companies || []"
-        :member-summary="data.memberSummary || {}"
+        :member-summary="memberSummary"
         @update:show="showMemberModal = $event"
-        @update-members="handleUpdateMembers"
-        @cascade-rename="handleCascadeRename"
-        @update-companies="handleUpdateCompanies"
+        :save-members="handleUpdateMembers"
+        :save-companies="handleUpdateCompanies"
         @toast="showToast"
       />
 
@@ -237,12 +281,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { downloadFile, getTodayStr } from './utils/helpers.js';
+import { AppApi } from './api/index.js';
 import { getActivePolicy, needsRenewal } from './utils/vehicle-helpers.js';
-import { PaymentScheduleEngine } from './utils/payment-schedule.js';
+import { PaymentScheduleEngine, annualPremium, coverageStatus, policyAtYear } from './utils/payment-schedule.js';
 
 // 组合式函数引入
-import { useAppData } from './composables/useAppData.js';
+import { useAppData, calcMemberSummary } from './composables/useAppData.js';
 import { useAuth } from './composables/useAuth.js';
 import { usePolicyActions } from './composables/usePolicyActions.js';
 import { usePaymentActions } from './composables/usePaymentActions.js';
@@ -255,6 +301,8 @@ import AuthLock from './components/AuthLock.vue';
 import ToastAlert from './components/ToastAlert.vue';
 import PolicyDetailModal from './components/PolicyDetailModal.vue';
 import PolicyEditModal from './components/PolicyEditModal.vue';
+import PaymentRecordModal from './components/PaymentRecordModal.vue';
+import PaymentSkipDialog from './components/payment/PaymentSkipDialog.vue';
 import PolicyPaymentsModal from './components/policy/PolicyPaymentsModal.vue';
 import AttachmentCleanerModal from './components/AttachmentCleanerModal.vue';
 import InsurancePhoneModal from './components/InsurancePhoneModal.vue';
@@ -272,6 +320,8 @@ import VehiclesView from './views/VehiclesView.vue';
 
 // 1. 全局交互与弹窗挂载状态
 const currentTab = ref('dashboard');
+const nearCalendar = ref(false);
+watch(currentTab, tab => { if (tab !== 'calendar') nearCalendar.value = false; });
 watch(currentTab, () => window.scrollTo(0, 0), { flush: 'post' });
 const showCleanerModal = ref(false);
 const showPhoneModal = ref(false);
@@ -293,6 +343,7 @@ const {
   data,
   isApiConnected,
   saving,
+  pendingPayments, meta, loadError, queueError,
   toast,
   phoneConfig,
   aiSettings,
@@ -304,8 +355,7 @@ const {
   handleSavePhones,
   handleSaveVehicles,
   handleUpdateCompanies,
-  handleUpdateMembers,
-  handleCascadeRename
+  handleUpdateMembers
 } = useAppData();
 
 function handleAiSettingsSaved() {
@@ -328,6 +378,8 @@ const {
     closeAttachmentPreview();
     activeModalPolicy.value = null;
     activePaymentsPolicy.value = null;
+    paymentEditor.value = null;
+    skipTarget.value = null;
     editForm.value = { show: false, isNew: false, data: {} };
     showCleanerModal.value = false;
     showPhoneModal.value = false;
@@ -340,7 +392,7 @@ const {
 });
 
 // 4. 计算属性层
-const activePolicies = computed(() => (data.value.policies || []).filter(p => p.status === 'active'));
+const activePolicies = computed(() => (data.value.policies || []).filter(p => p.status === 'active' && coverageStatus(p, getTodayStr(today.value)) === '在保'));
 const stoppedPolicies = computed(() => (data.value.policies || []).filter(p => p.status === 'stopped'));
 
 const coveredMembersCount = computed(() => {
@@ -357,12 +409,42 @@ const isAllCovered = computed(() => {
   return total > 0 && coveredMembersCount.value >= total;
 });
 
-// 纯人身商业险年度在缴保费
-const lifeAnnualPremium = computed(() => {
-  return activePolicies.value.reduce((sum, p) => sum + (Number(p.premium) || 0), 0);
-});
+const today = ref(new Date());
+let midnightTimer;
+function refreshDay() {
+  const now = new Date();
+  today.value = now;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  midnightTimer = setTimeout(refreshDay, tomorrow - now);
+}
+onMounted(refreshDay);
+onUnmounted(() => clearTimeout(midnightTimer));
 
-const insuredVehicles = computed(() => (data.value.vehicles || []).map(getActivePolicy).filter(Boolean));
+const ledgerRows = computed(() => PaymentScheduleEngine.generateSchedule(
+  data.value.policies, data.value.paymentRecords, today.value, data.value.vehicles, { includeSkipped: true, includeRenewals: true }
+));
+const renewals = computed(() => ledgerRows.value.filter(row => row.status === 'renewal').reverse());
+const nearRenewals = computed(() => renewals.value.filter(row => row.diffDays <= 30));
+const allPaymentSchedule = computed(() => ledgerRows.value.filter(row => row.status !== 'skipped' && row.status !== 'renewal'));
+function openNearCalendar() {
+  nearCalendar.value = true;
+  currentTab.value = 'calendar';
+}
+const calendarGroups = computed(() => nearCalendar.value
+  ? PaymentScheduleEngine.groupByMonth(nearDueRecords.value)
+  : PaymentScheduleEngine.groupByMonth(allPaymentSchedule.value, today.value.getFullYear()));
+// 年度预算按在缴保单的约定年费计算，单期实缴调整只计入台账和支出趋势。
+const annualPolicies = computed(() => {
+  const ids = new Set(ledgerRows.value
+    .filter(row => row.status !== 'skipped' && row.year === today.value.getFullYear() && !row.isVehicle && !row.isArchive && !row.isSupplement)
+    .map(row => row.policyId));
+  return activePolicies.value.filter(policy => ids.has(policy.id))
+    .map(policy => policyAtYear(policy, today.value.getFullYear()));
+});
+const lifeAnnualPremium = computed(() => annualPolicies.value.reduce((sum, policy) => sum + annualPremium(policy), 0));
+const memberSummary = computed(() => calcMemberSummary(data.value.members, annualPolicies.value));
+
+const insuredVehicles = computed(() => (data.value.vehicles || []).map(v => getActivePolicy(v, getTodayStr(today.value))).filter(Boolean));
 const vehicleAnnualPremium = computed(() =>
   insuredVehicles.value.reduce((sum, policy) => sum + policy.totalPremium, 0)
 );
@@ -375,10 +457,6 @@ const totalAnnualPremium = computed(() => {
 
 // 兼容老调用
 const activeAnnualPremium = computed(() => totalAnnualPremium.value);
-
-const allPaymentSchedule = computed(() => {
-  return PaymentScheduleEngine.generateSchedule(data.value.policies, data.value.paymentRecords, new Date(), data.value.vehicles || []);
-});
 
 // 1. 扣费异常记录 (用户手动标记扣费失败)
 const unpaidRecords = computed(() => allPaymentSchedule.value.filter(s => s.status === 'unpaid'));
@@ -413,11 +491,7 @@ const upcomingAmount = computed(() => upcomingRecords.value.reduce((sum, s) => s
 const pendingDueCount = unpaidCount;
 const pendingDueAmount = unpaidAmount;
 
-const vehiclesExpiringCount = computed(() => (data.value.vehicles || []).filter(needsRenewal).length);
-
-const calendarGroups = computed(() => {
-  return PaymentScheduleEngine.generateCalendarGroups(activePolicies.value, data.value.paymentRecords, new Date(), data.value.vehicles || []);
-});
+const vehiclesExpiringCount = computed(() => (data.value.vehicles || []).filter(v => needsRenewal(v, getTodayStr(today.value))).length);
 
 const tabs = computed(() => [
   { id: 'dashboard', name: '保障总览', icon: 'fa-solid fa-chart-pie' },
@@ -452,6 +526,7 @@ const {
   viewPolicyDetail,
   viewPolicyPayments,
   closePolicyPayments,
+  confirmRenewal,
   openAddModal,
   openEditModal,
   savePolicyForm,
@@ -461,13 +536,33 @@ const {
 // 6. 缴费核销与备份导入导出
 const {
   togglePaymentConfirm,
-  confirmAllDuePayments,
+  paymentEditor, openPaymentEditor, savingPayment, syncPayments,
   savePaymentRecordDetail,
-  skipPaymentRecord,
+  skipTarget, skipPaymentRecord,
   handleExportJson,
   handleImportJson,
   handleExportIcs
-} = usePaymentActions({ data, activePolicies, saveData, showToast });
+} = usePaymentActions({ data, meta, queueError, saving, calendarGroups, pendingPayments, isApiConnected, saveData, showToast });
+
+function lockApp() {
+  handleLogout();
+}
+
+function exportQueue() {
+  const copy = pendingPayments.value.length ? JSON.stringify(pendingPayments.value, null, 2) : AppApi.queuedCopy();
+  if (copy) downloadFile(copy, 'pending-payments.json', 'application/json');
+}
+
+function discardQueue() {
+  const copy = AppApi.queuedCopy();
+  if (savingPayment.value || !confirm('确认永久丢弃本机尚未同步的缴费记录？建议先导出副本。')) return;
+  try {
+    AppApi.discardQueue(copy);
+    void loadData();
+  } catch (error) {
+    showToast(error.message, 'error');
+  }
+}
 
 // 页面导航与筛选交互
 const selectMemberFilter = (m) => {
@@ -495,7 +590,11 @@ const openMemberModal = (tab = 'members', focusCompany = '') => {
 };
 
 // 7. 初始化生命周期
-onMounted(async () => {
+onMounted(initialize);
+async function initialize() {
+  authReady.value = false;
+  clearSensitiveData();
+  loadError.value = '';
   try {
     const auth = await checkAuth();
     if (!auth.authRequired || auth.authenticated) {
@@ -504,9 +603,9 @@ onMounted(async () => {
       clearSensitiveData();
     }
   } catch (e) {
-    console.error('Auth verification error:', e);
+    loadError.value = '无法确认访问权限，家庭资料已隐藏。请检查网络或服务状态。';
   } finally {
     authReady.value = true;
   }
-});
+}
 </script>

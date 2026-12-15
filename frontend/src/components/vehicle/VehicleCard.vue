@@ -94,9 +94,9 @@
 
             <!-- 手机端到期日期轻量显示 -->
             <span v-if="activePolicy?.endDate" class="sm:hidden text-xs text-slate-500 font-mono">
-              到期：{{ activePolicy.endDate }}
+              本期至 {{ activePolicy.endDate }}
             </span>
-            <span v-else-if="latestPolicy?.endDate" class="sm:hidden text-xs text-rose-500 font-mono">
+            <span v-else-if="coverage.status === '已过期'" class="sm:hidden text-xs text-rose-500 font-mono">
               已于 {{ latestPolicy.endDate }} 到期
             </span>
           </div>
@@ -112,9 +112,9 @@
             <span>{{ getInsuranceStatusText(veh) }}</span>
           </span>
           <div v-if="activePolicy?.endDate" class="text-xs text-slate-500 font-mono mt-1">
-            到期：{{ activePolicy.endDate }}
+            本期至 {{ activePolicy.endDate }}
           </div>
-          <div v-else-if="latestPolicy?.endDate" class="text-xs text-rose-400 font-mono mt-1">
+          <div v-else-if="coverage.status === '已过期'" class="text-xs text-rose-400 font-mono mt-1">
             已于 {{ latestPolicy.endDate }} 到期
           </div>
         </div>
@@ -150,12 +150,15 @@
         </div>
         <div>
           <h5 class="text-xs font-bold text-rose-900">当前暂无有效在保保单</h5>
-          <p class="text-xs text-rose-600/80 mt-1 max-w-sm mx-auto">
+          <p v-if="coverage.next" class="mt-1 text-xs">下期保单将于 {{ coverage.next.startDate }} 生效</p>
+          <p v-else-if="coverage.days === null" class="mt-1 text-xs">{{ coverage.status }}</p>
+          <p v-else class="text-xs text-rose-600/80 mt-1 max-w-sm mx-auto">
             上一期保单已于 <span class="font-mono font-bold">{{ latestPolicy?.endDate || (latestPolicy?.year + '年') }}</span> 到期脱保。请及时办理续保以确保行车保障。
           </p>
         </div>
         <div class="flex items-center justify-center space-x-2 pt-1">
           <button
+            v-if="!coverage.next"
             type="button"
             @click="$emit('renew', veh)"
             class="inline-flex items-center space-x-1.5 px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
@@ -290,6 +293,9 @@
               <div class="text-slate-700 font-medium mt-0.5">
                 {{ activePolicy.startDate || '-' }} ~ {{ activePolicy.endDate || '-' }}
               </div>
+              <div v-if="coverage.next" class="mt-1" :class="coverage.renewed ? 'text-emerald-700' : 'text-amber-800'">
+                <span v-if="!coverage.renewed">保障有空档，</span>下期 {{ coverage.next.startDate }} 生效
+              </div>
             </div>
           </div>
         </div>
@@ -357,7 +363,7 @@
 
         <!-- 办理续保 / 录入保单 -->
         <button
-          v-if="records.length > 0"
+          v-if="records.length > 0 && !coverage.next"
           @click="$emit('renew', veh)"
           class="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center space-x-1 cursor-pointer"
         >
@@ -365,7 +371,7 @@
           <span>办理续保</span>
         </button>
         <button
-          v-else
+          v-else-if="!records.length"
           @click="$emit('add-policy', veh.id)"
           class="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center space-x-1 cursor-pointer"
         >
@@ -394,11 +400,12 @@
 <script setup>
 import { computed } from 'vue';
 import { formatMoney, getCompanyPhone } from '../../utils/helpers.js';
-import { getActivePolicy, getDaysUntilExpire, getVehicleRecords } from '../../utils/vehicle-helpers.js';
+import { vehicleCoverage } from '../../utils/vehicle-helpers.js';
 import { usePolicyNumberCopy } from '../../composables/usePolicyNumberCopy.js';
 import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 
 const props = defineProps({
+  today: String,
   veh: { type: Object, required: true },
   phoneConfig: { type: Object, default: () => ({}) }
 });
@@ -414,9 +421,10 @@ defineEmits([
   'view-company'
 ]);
 
-const records = computed(() => getVehicleRecords(props.veh));
-const latestPolicy = computed(() => records.value[0]);
-const activePolicy = computed(() => getActivePolicy(props.veh));
+const coverage = computed(() => vehicleCoverage(props.veh, props.today));
+const records = computed(() => coverage.value.records);
+const latestPolicy = computed(() => coverage.value.target);
+const activePolicy = computed(() => coverage.value.active);
 
 // 当前有效保单的合计保费（商业险 + 交强险 + 车船税 + 驾乘险）
 const activePolicyTotal = computed(() => {
@@ -444,27 +452,28 @@ const policyNumbers = computed(() => [
 ].filter(entry => entry.number));
 
 function getInsuranceStatusText(veh) {
-  const days = getDaysUntilExpire(veh);
-  if (days === null) return '待录保单';
+  const days = coverage.value.days;
+  if (coverage.value.renewed) return '已续保';
+  if (days === null) return coverage.value.status;
   if (days < 0) return `已脱保 ${Math.abs(days)} 天`;
   if (days === 0) return '今日到期';
-  if (days <= 30) return `剩 ${days} 天到期`;
+  if (coverage.value.needsRenewal) return `剩 ${days} 天到期`;
   return `在保中 (剩 ${days} 天)`;
 }
 
 function getInsuranceStatusClass(veh) {
-  const days = getDaysUntilExpire(veh);
+  const days = coverage.value.days;
   if (days === null) return 'bg-slate-100 text-slate-600 border border-slate-200';
   if (days < 0) return 'bg-rose-100 text-rose-800 border border-rose-200';
-  if (days <= 30) return 'bg-amber-100 text-amber-900 border border-amber-300';
+  if (coverage.value.needsRenewal) return 'bg-amber-100 text-amber-900 border border-amber-300';
   return 'bg-emerald-50 text-emerald-700 border border-emerald-200/60';
 }
 
 function getInsuranceStatusIcon(veh) {
-  const days = getDaysUntilExpire(veh);
+  const days = coverage.value.days;
   if (days === null) return 'fa-circle-question text-slate-400';
   if (days < 0) return 'fa-triangle-exclamation text-rose-600';
-  if (days <= 30) return 'fa-clock-rotate-left text-amber-600';
+  if (coverage.value.needsRenewal) return 'fa-clock-rotate-left text-amber-600';
   return 'fa-shield-halved text-emerald-600';
 }
 </script>

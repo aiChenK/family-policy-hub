@@ -30,8 +30,8 @@
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <span v-if="pol.status === 'stopped'" class="text-xs bg-slate-200/80 text-slate-600 px-2 py-0.5 rounded-full font-medium border border-slate-300/60">
-            已停保
+          <span v-if="coverageStatus(pol) !== '在保'" class="text-xs bg-slate-200/80 text-slate-600 px-2 py-0.5 rounded-full font-medium border border-slate-300/60">
+            {{ coverageStatus(pol) }}
           </span>
           <span v-if="pol.applicant && (pol.applicant !== pol.member || pol.isFamilyPolicy)" class="text-xs bg-amber-50/90 text-amber-800 px-1.5 sm:px-2 py-0.5 rounded-md border border-amber-200/60 inline-flex items-center gap-1" title="投保人家属">
             <i class="fa-solid fa-hand-holding-heart text-xs text-amber-500"></i>
@@ -98,7 +98,7 @@
         <div class="flex flex-wrap gap-2 justify-between items-center">
           <div>
             <div class="text-xs text-slate-500 flex items-center gap-1.5">
-              <span>应缴保费 ({{ pol.paymentFrequency || '年缴' }})</span>
+              <span>应缴保费 ({{ premiumLabel(pol) }})</span>
               <button
                 v-if="pol.premiumDetail"
                 type="button"
@@ -121,7 +121,7 @@
             </div>
             <div class="text-xs text-slate-500" v-else>扣款渠道未录入</div>
             <div class="text-xs font-semibold mt-0.5" :class="pol.status === 'active' ? 'text-sky-700' : 'text-slate-500'">
-              {{ pol.paymentYears > 1 ? `交 ${pol.paymentYears} 年` : '一年期消费险' }}
+              {{ pol.paymentFrequency === '趸交' ? '一次缴清' : `交 ${pol.paymentYears} 年` }}
             </div>
           </div>
         </div>
@@ -236,8 +236,10 @@
 </template>
 
 <script setup>
+import { coverageStatus } from '../../utils/payment-schedule.js';
 import { usePolicyNumberCopy } from '../../composables/usePolicyNumberCopy.js';
 import { ref } from 'vue';
+import { premiumLabel } from '../../utils/payment-schedule.js';
 import { formatMoney, getTypeBadgeClass } from '../../utils/helpers.js';
 import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 

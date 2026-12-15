@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { annualPremium, extractVehicleInsuranceRecords } from '../utils/payment-schedule.js';
 import { AppApi } from '../api/index.js';
 import { deepClone, DEFAULT_PHONE_CONFIG } from '../utils/helpers.js';
 
@@ -14,18 +15,18 @@ export function calcMemberSummary(members = [], policies = []) {
         if (p.premiumSplitMode === 'equal') {
           // 均摊模式：该成员在被保人列表中则均摊保费
           if (p.insuredMembers.includes(m)) {
-            prem += (Number(p.premium) || 0) / p.insuredMembers.length;
+            prem += annualPremium(p) / p.insuredMembers.length;
           }
         } else {
           // payer 模式：全额计入主被保人
           if (p.member === m) {
-            prem += Number(p.premium) || 0;
+            prem += annualPremium(p);
           }
         }
       } else {
         // 普通单人保单
         if (p.member === m) {
-          prem += Number(p.premium) || 0;
+          prem += annualPremium(p);
         }
       }
     });
@@ -55,6 +56,10 @@ export function createInitialData() {
 const data = ref(createInitialData());
 const isApiConnected = ref(false);
 const saving = ref(false);
+const meta = ref(null);
+const loadError = ref('');
+const queueError = ref('');
+const pendingPayments = ref([]);
 const toast = ref({ show: false, message: '', type: 'success' });
 const phoneConfig = ref(deepClone(DEFAULT_PHONE_CONFIG));
 const aiSettings = ref({
@@ -77,176 +82,186 @@ const showToast = (msg, type = 'success') => {
 };
 
 const clearSensitiveData = () => {
+  meta.value = null;
+  queueError.value = '';
+  isApiConnected.value = false;
   data.value = createInitialData();
+  pendingPayments.value = [];
   phoneConfig.value = deepClone(DEFAULT_PHONE_CONFIG);
   AppApi.clearLocalCache();
 };
 
+export function applyPaymentChange(data, { key, oldKey, record }) {
+  const payments = data.paymentRecords ??= { archiveRecords: [] };
+  const confirmations = payments.confirmations ??= {};
+  if (oldKey && oldKey !== key) delete confirmations[oldKey];
+  confirmations[key] = record;
+}
+
 export function useAppData() {
 
-  const loadData = async () => {
+  async function loadData() {
+    clearSensitiveData();
+    loadError.value = '';
     try {
-      const res = await AppApi.loadData();
-      data.value = res.data;
-      if (!data.value.companies) {
-        data.value.companies = [];
-      }
-      isApiConnected.value = res.isApiConnected;
-
-      // 智能为旧版数据补齐基础档案
-      if (!data.value.familyMembers || data.value.familyMembers.length === 0) {
-        data.value.familyMembers = (data.value.members || []).map((m, idx) => ({
-          id: 'm_' + Date.now() + '_' + idx,
-          name: m,
-          relation: idx === 0 ? '本人' : '家庭成员',
-          gender: idx === 0 ? '男' : '女',
-          birthDate: '',
-          phone: '',
-          hasSocialSecurity: true,
-          socialSecurityCity: '',
-          remark: ''
+      const { _meta, ...loaded } = await AppApi.loadData();
+      if (!_meta?.dataset || !_meta.versions) throw new Error('需要新版后端，请升级服务并刷新');
+      if (!loaded.familyMembers?.length) {
+        loaded.familyMembers = loaded.members.map((name, i) => ({
+          id: `m_${Date.now()}_${i}`, name, relation: i ? '家庭成员' : '本人',
+          hasSocialSecurity: true
         }));
       }
-
-      // 优先加载保险电话配置
-      try {
-        const phonesRes = await AppApi.loadInsurancePhones();
-        if (phonesRes && phonesRes.phones) {
-          phoneConfig.value = phonesRes;
-        } else if (res.data && res.data.insurancePhones) {
-          phoneConfig.value = res.data.insurancePhones;
-        }
-      } catch (_) {}
-
-      // 加载 AI 识单引擎配置状态
-      await refreshAiSettings();
-    } catch (e) {
-      if (e.message === 'UNAUTHORIZED') {
-        clearSensitiveData();
-        throw e;
-      }
-      showToast('读取数据失败', 'error');
+      const phones = loaded.insurancePhones || await AppApi.loadInsurancePhones();
+      phoneConfig.value = phones;
+      data.value = loaded;
+      meta.value = _meta;
+      isApiConnected.value = true;
+    } catch (error) {
+      if (error.status !== 401) loadError.value = `读取资料失败，已暂停写入。${error.message}`;
+      return;
     }
-  };
+    if (meta.value.issues.length) {
+      showToast(`以下文件读取失败，仅可查看，请先恢复备份。${meta.value.issues.join('、')}`, 'error');
+      return;
+    }
+    void refreshAiSettings();
+    const current = meta.value;
+    try {
+      const pending = await AppApi.openQueue(current.dataset);
+      if (current !== meta.value) return;
+      pendingPayments.value = pending;
+      if (pending.length) showToast(`本机有 ${pending.length} 笔待同步缴费，请在台账核对后手动同步`, 'info');
+    } catch (error) {
+      if (current === meta.value) queueError.value = error.message;
+    }
+  }
 
-  const saveData = async () => {
+  async function saveData(changes, restore = false) {
+    const base = meta.value;
+    if (!base || base.issues.length || saving.value) {
+      showToast('正在保存或资料不可写，请核对后重试', 'error');
+      return false;
+    }
+    if ((restore || changes.paymentRecords) && (queueError.value || pendingPayments.value.length)) {
+      showToast('请先处理本机待同步记录，再变更缴费表或恢复数据', 'error');
+      return false;
+    }
     saving.value = true;
     try {
-      data.value.insurancePhones = phoneConfig.value;
-      await AppApi.saveData(data.value);
-      showToast('已保存');
-      isApiConnected.value = true;
-    } catch (e) {
-      if (e.message === 'UNAUTHORIZED') {
-        showToast('访问凭据已失效，请重新解锁', 'error');
+      const snapshot = deepClone(changes);
+      const result = await AppApi.saveData(snapshot, base, restore);
+      if (base !== meta.value) return false;
+      if (restore) {
+        await loadData();
+        if (!meta.value) return false;
       } else {
-        showToast('离线中，仅保存在此设备', 'info');
+        Object.assign(base.versions, result.versions);
+        Object.assign(data.value, snapshot);
+        if (snapshot.insurancePhones) phoneConfig.value = snapshot.insurancePhones;
       }
+      showToast(restore ? '备份已恢复' : '已保存');
+      isApiConnected.value = true;
+      return true;
+    } catch (error) {
+      if (error.status !== 401) {
+        showToast(error instanceof TypeError ? '未收到保存确认，请保留草稿并联网核对' : error.message, 'error');
+      }
+      return false;
     } finally {
       saving.value = false;
     }
-  };
+  }
 
-  const handleSavePhones = async (newConfig) => {
-    phoneConfig.value = newConfig;
-    if (!data.value) data.value = {};
-    data.value.insurancePhones = newConfig;
-    try {
-      await AppApi.saveInsurancePhones(newConfig);
-      showToast('保险机构服务与报案电话配置已成功保存！');
-    } catch (e) {
-      showToast('电话配置保存失败: ' + (e.message || '网络异常'), 'error');
+  function handleSavePhones(insurancePhones) {
+    return saveData({ insurancePhones });
+  }
+
+  function handleSaveVehicles(vehicles) {
+    const changes = { vehicles };
+    const old = data.value.paymentRecords;
+    const confirmations = { ...old.confirmations };
+    for (const previous of data.value.vehicles) {
+      const next = vehicles.find(v => v.id === previous.id);
+      if (next && JSON.stringify(next) === JSON.stringify(previous)) continue;
+      const records = extractVehicleInsuranceRecords(previous);
+      for (const year of new Set(records.map(r => r.year))) {
+        const legacy = `v_${previous.id}_${year}`;
+        if (!confirmations[legacy]) continue;
+        const options = records.filter(r => r.year === year);
+        let target = options[0];
+        if (options.length > 1) {
+          const choices = options.map((r, i) => `${i + 1}. ${r.startDate} ${r.company} ¥${r.totalPremium}`);
+          const selected = prompt(`请确认 ${previous.plateNo} ${year} 年旧缴费对应的原保单序号。取消将停止保存。\n${choices.join('\n')}`);
+          target = options[Number(selected) - 1];
+          if (!target) return false;
+        }
+        const key = `v_${previous.id}_rec_${target.id}`;
+        if (confirmations[key]) {
+          showToast('同一车险已有新旧两笔确认，请先核对记录', 'error');
+          return false;
+        }
+        confirmations[key] = { ...confirmations[legacy], sourceRecordId: target.id };
+        delete confirmations[legacy];
+        changes.paymentRecords = { ...old, confirmations };
+      }
     }
-  };
+    return saveData(changes);
+  }
 
-  const handleSaveVehicles = async (updatedVehicles) => {
-    data.value.vehicles = updatedVehicles;
-    await saveData();
-  };
-
-  const handleUpdateCompanies = async (newCompanies) => {
-    data.value.companies = newCompanies;
-    await saveData();
-    showToast('企业档案及营业执照已成功同步保存！');
-  };
-
-  const handleUpdateMembers = async ({ familyMembers: newFamilyMembers, members: newMembers }) => {
-    data.value.familyMembers = newFamilyMembers;
-    data.value.members = newMembers;
-
-    // 重新计算并维护 memberSummary 预算
-    data.value.memberSummary = calcMemberSummary(newMembers, data.value.policies || []);
-
-    await saveData();
-    showToast('家庭成员档案已成功同步保存！');
-  };
-
-  const handleCascadeRename = async ({ oldName, newName }) => {
-    let updatedPolicies = 0;
-    let updatedVehicles = 0;
-
-    // 同步保单被保人、投保人与家庭多人参保名单
-    (data.value.policies || []).forEach(p => {
-      let changed = false;
-      if (p.member === oldName) {
-        p.member = newName;
-        changed = true;
+  function handleUpdateCompanies(companies) {
+    const vehicles = deepClone(data.value.vehicles);
+    for (const v of vehicles) {
+      if (!v.isCompany && !v.companyName && v.companyId == null) continue;
+      const matches = data.value.companies.filter(c => v.companyId != null ? c.id === v.companyId : c.name === (v.companyName || v.owner));
+      if (matches.length > 1 || (matches.length && matches[0].id == null)) {
+        showToast('车辆关联企业重名或缺少 ID，请先核对归属', 'error');
+        return false;
       }
-      if (p.applicant === oldName) {
-        p.applicant = newName;
-        changed = true;
+      if (!matches.length) continue;
+      const company = companies.find(c => c.id === matches[0].id);
+      if (!company) {
+        showToast('请先转移企业关联车辆', 'error');
+        return false;
       }
-      if (Array.isArray(p.insuredMembers) && p.insuredMembers.includes(oldName)) {
-        p.insuredMembers = p.insuredMembers.map(m => m === oldName ? newName : m);
-        changed = true;
+      v.companyId = company.id;
+      v.companyName = company.name;
+      if (v.isCompany) v.owner = company.name;
+    }
+    return saveData({ companies, vehicles });
+  }
+
+  function handleUpdateMembers(familyMembers, rename) {
+    const members = familyMembers.map(m => m.name);
+    const policies = deepClone(data.value.policies);
+    const changes = { familyMembers, members, policies };
+    if (rename) {
+      const replace = name => name === rename.oldName ? rename.newName : name;
+      for (const p of policies) {
+        p.member = replace(p.member);
+        p.applicant = replace(p.applicant);
+        if (p.insuredMembers) p.insuredMembers = p.insuredMembers.map(replace);
       }
-      if (changed) updatedPolicies++;
-    });
+      changes.vehicles = data.value.vehicles.map(v => ({
+        ...v, owner: v.isCompany ? v.owner : replace(v.owner), driver: replace(v.driver)
+      }));
+    }
+    changes.memberSummary = calcMemberSummary(members, policies);
+    return saveData(changes);
+  }
 
-    // 同步车辆所有人与日常使用人
-    (data.value.vehicles || []).forEach(v => {
-      let changed = false;
-      if (v.owner === oldName) {
-        v.owner = newName;
-        changed = true;
-      }
-      if (v.driver === oldName) {
-        v.driver = newName;
-        changed = true;
-      }
-      if (changed) updatedVehicles++;
-    });
-
-    // 级联重算家庭成员保费预算
-    data.value.memberSummary = calcMemberSummary(data.value.members || [], data.value.policies || []);
-
-    await saveData();
-    showToast(`已成功将 ${updatedPolicies} 笔保单与 ${updatedVehicles} 辆爱车归属人同步更新为【${newName}】！`);
-  };
-
-  const refreshAiSettings = async () => {
+  async function refreshAiSettings() {
     try {
-      const res = await AppApi.getAiSettings();
-      aiSettings.value = res;
-    } catch (_) {}
-  };
+      const settings = await AppApi.getAiSettings();
+      if (meta.value) aiSettings.value = settings;
+    } catch (error) {
+      if (error.status !== 401) showToast('无法读取识单设置', 'error');
+    }
+  }
 
   return {
-    data,
-    isApiConnected,
-    saving,
-    toast,
-    phoneConfig,
-    aiSettings,
-    refreshAiSettings,
-    showToast,
-    clearSensitiveData,
-    loadData,
-    saveData,
-    handleSavePhones,
-    handleSaveVehicles,
-    handleUpdateCompanies,
-    handleUpdateMembers,
-    handleCascadeRename
+    data, meta, loadError, queueError, isApiConnected, saving, pendingPayments, toast,
+    phoneConfig, aiSettings, refreshAiSettings, showToast, clearSensitiveData, loadData, saveData,
+    handleSavePhones, handleSaveVehicles, handleUpdateCompanies, handleUpdateMembers
   };
 }

@@ -16,8 +16,7 @@
             <th class="py-3.5 px-4 whitespace-nowrap min-w-[130px] border-b border-slate-200/80">保费(频次)</th>
             <th class="py-3.5 px-4 whitespace-nowrap min-w-[130px] border-b border-slate-200/80">扣款卡 / 渠道</th>
             <th class="py-3.5 px-4 whitespace-nowrap min-w-[90px] border-b border-slate-200/80">状态</th>
-            <!-- 尾列操作：大屏固定右侧，手机端随横滑自由展示 -->
-            <th class="sm:sticky sm:right-0 sm:z-20 bg-slate-50 py-3 sm:py-3.5 px-3 sm:px-4 text-right whitespace-nowrap min-w-[120px] sm:min-w-[150px] sm:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] sm:border-l border-b border-slate-200/80">
+            <th class="sticky right-0 z-20 bg-slate-50 py-3 sm:py-3.5 px-3 sm:px-4 text-right whitespace-nowrap min-w-[120px] sm:min-w-[150px] shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] border-l border-b border-slate-200/80">
               操作
             </th>
           </tr>
@@ -30,7 +29,7 @@
           >
             <!-- 首列吸顶：被保人 (小屏紧凑内边距) -->
             <td
-              class="sticky left-0 z-10 py-2.5 sm:py-3 px-2.5 sm:px-4 whitespace-nowrap shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)] border-r border-b border-slate-100 font-bold text-slate-900 bg-white group-hover:bg-slate-50/90 transition-colors"
+              class="sticky left-0 z-10 py-2.5 sm:py-3 px-2.5 sm:px-4 whitespace-nowrap min-w-[84px] shadow-[2px_0_4px_-1px_rgba(0,0,0,0.06)] border-r border-b border-slate-100 font-bold text-slate-900 bg-white group-hover:bg-slate-50/90 transition-colors"
             >
               <div v-if="pol.isFamilyPolicy" class="space-y-1">
                 <div class="flex items-center space-x-1.5">
@@ -51,47 +50,46 @@
               </div>
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[90px] border-b border-slate-100">
               <span :class="getTypeBadgeClass(pol.type)" class="px-2 py-0.5 rounded-full font-medium">{{ pol.type }}</span>
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 font-semibold text-slate-800">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[180px] border-b border-slate-100 font-semibold text-slate-800">
               {{ pol.name }}
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 font-mono text-slate-600">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[130px] border-b border-slate-100 font-mono text-slate-600">
               {{ pol.policyNo || '-' }}
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-600">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[110px] border-b border-slate-100 text-slate-600">
               {{ pol.company }}
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-700">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[110px] border-b border-slate-100 text-slate-700">
               {{ pol.amount || '-' }}
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-600">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[140px] border-b border-slate-100 text-slate-600">
               {{ pol.paymentYears }}年 <span v-if="pol.paymentMonthDay" class="text-slate-400 font-normal">({{ pol.paymentMonthDay }})</span>
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 font-bold text-slate-900">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[130px] border-b border-slate-100 font-bold text-slate-900">
               ¥{{ formatMoney(pol.premium) }}
-              <span class="text-[10px] text-slate-400 font-normal">({{ pol.paymentFrequency || '年缴' }})</span>
+              <span class="text-[10px] text-slate-400 font-normal">({{ premiumLabel(pol) }})</span>
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100 text-slate-600">
+            <td class="py-3 px-4 whitespace-nowrap min-w-[130px] border-b border-slate-100 text-slate-600">
               {{ pol.paymentAccount || '-' }}
             </td>
 
-            <td class="py-3 px-4 whitespace-nowrap border-b border-slate-100">
-              <span v-if="pol.status === 'active'" class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-medium">正常在缴</span>
-              <span v-else class="text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full font-medium">已停保</span>
+            <td class="py-3 px-4 whitespace-nowrap min-w-[90px] border-b border-slate-100">
+              <span v-if="coverageStatus(pol) === '在保'" class="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-medium">正常在缴</span>
+              <span v-else class="text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full font-medium">{{ coverageStatus(pol) }}</span>
             </td>
 
-            <!-- 尾列操作：大屏固定右侧，手机端随横滑自由展示 -->
             <td
-              class="sm:sticky sm:right-0 sm:z-10 py-2.5 sm:py-3 px-3 sm:px-4 text-right whitespace-nowrap sm:shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] sm:border-l border-b border-slate-100 bg-white group-hover:bg-slate-50/90 transition-colors space-x-2"
+              class="sticky right-0 z-10 py-2.5 sm:py-3 px-3 sm:px-4 text-right whitespace-nowrap min-w-[120px] shadow-[-2px_0_4px_-1px_rgba(0,0,0,0.06)] border-l border-b border-slate-100 bg-white group-hover:bg-slate-50/90 transition-colors space-x-2"
             >
               <button
                 @click="$emit('view-policy-payments', pol)"
@@ -121,6 +119,8 @@
 </template>
 
 <script setup>
+import { coverageStatus } from '../../utils/payment-schedule.js';
+import { premiumLabel } from '../../utils/payment-schedule.js';
 import { formatMoney, getTypeBadgeClass } from '../../utils/helpers.js';
 
 defineProps({

@@ -29,7 +29,7 @@
                 <h4 class="text-sm font-bold text-slate-900">{{ comp.name }}</h4>
                 <div class="flex items-center space-x-2 mt-0.5">
                   <span class="px-2 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
-                    名下公户车：{{ countCompanyVehicles(comp.name) }} 辆
+                    名下公户车：{{ getCompanyVehicles(comp).length }} 辆
                   </span>
                   <span v-if="comp.attachments && comp.attachments.length > 0" class="px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 text-[10px] font-medium flex items-center space-x-0.5">
                     <i class="fa-solid fa-check text-[9px]"></i>
@@ -118,10 +118,10 @@
           </div>
 
           <!-- 关联的公户车列表 -->
-          <div v-if="getCompanyVehicles(comp.name).length > 0" class="pt-2 border-t border-slate-100 text-[11px]">
+          <div v-if="getCompanyVehicles(comp).length > 0" class="pt-2 border-t border-slate-100 text-[11px]">
             <span class="text-slate-500">关联公户车辆：</span>
             <span
-              v-for="v in getCompanyVehicles(comp.name)"
+              v-for="v in getCompanyVehicles(comp)"
               :key="v.id"
               class="ml-1 inline-flex items-center px-1.5 py-0.2 rounded bg-slate-100 text-slate-800 font-mono font-bold"
             >
@@ -155,17 +155,17 @@
 <script setup>
 import { ref, watch, nextTick } from 'vue';
 import { deepClone } from '../../utils/helpers.js';
-import { AppApi } from '../../api/index.js';
 import { openAttachmentPreview } from '../../composables/useAttachmentPreview.js';
 import CompanyEditForm from './CompanyEditForm.vue';
 
 const props = defineProps({
+  saveCompanies: { type: Function, required: true },
   companies: { type: Array, default: () => [] },
   vehicles: { type: Array, default: () => [] },
   initialFocusCompany: { type: String, default: '' }
 });
 
-const emit = defineEmits(['update-companies', 'toast']);
+const emit = defineEmits(['toast']);
 
 const companyList = ref([]);
 const isEditingCompany = ref(false);
@@ -197,14 +197,10 @@ function initCompanyList() {
     : [];
 }
 
-function countCompanyVehicles(compName) {
-  if (!compName) return 0;
-  return (props.vehicles || []).filter(v => v.companyName === compName || (v.isCompany && v.owner === compName)).length;
-}
-
-function getCompanyVehicles(compName) {
-  if (!compName) return [];
-  return (props.vehicles || []).filter(v => v.companyName === compName || (v.isCompany && v.owner === compName));
+function getCompanyVehicles(comp) {
+  return (props.vehicles || []).filter(v => v.companyId != null
+    ? v.companyId === comp.id
+    : (v.companyName || (v.isCompany && v.owner)) === comp.name);
 }
 
 function copyText(text, label = '内容') {
@@ -251,6 +247,7 @@ function openAddCompanyForm() {
 }
 
 function startEditCompany(comp) {
+  if (comp.id == null) return alert('历史企业缺少 ID，请先核对资料');
   editingCompanyIsNew.value = false;
   editingCompanyForm.value = deepClone(comp);
   if (!editingCompanyForm.value.attachments) {
@@ -264,7 +261,7 @@ function cancelCompanyEdit() {
   editingCompanyForm.value = {};
 }
 
-function saveCompanyForm() {
+async function saveCompanyForm() {
   const f = editingCompanyForm.value;
   if (!f.name || !f.name.trim()) {
     alert('请填写公司全称');
@@ -272,60 +269,33 @@ function saveCompanyForm() {
   }
   const targetName = f.name.trim();
 
-  if (editingCompanyIsNew.value) {
-    if (companyList.value.some(c => c.name === targetName)) {
-      alert(`企业【${targetName}】已在列表中，请勿重复登记`);
-      return;
-    }
-    f.name = targetName;
-    companyList.value.push(deepClone(f));
-    notifyCompanyUpdate();
-    isEditingCompany.value = false;
-    emit('toast', `企业【${targetName}】资质已登记成功！`);
-  } else {
-    const idx = companyList.value.findIndex(c => c.id === f.id);
-    if (idx !== -1) {
-      f.name = targetName;
-      companyList.value[idx] = deepClone(f);
-      notifyCompanyUpdate();
-      isEditingCompany.value = false;
-      emit('toast', `企业【${targetName}】资料已更新！`);
-    }
+  if (companyList.value.some(c => c.id !== f.id && c.name.trim() === targetName)) {
+    alert('企业名称已存在，请核对');
+    return;
   }
+  const item = { ...f, name: targetName };
+  const list = editingCompanyIsNew.value ? [...companyList.value, item]
+    : companyList.value.map(c => c.id === f.id ? item : c);
+  if (await props.saveCompanies(list)) isEditingCompany.value = false;
 }
 
 async function confirmDeleteCompany(comp) {
-  const vehCount = countCompanyVehicles(comp.name);
+  if (comp.id == null) return alert('历史企业缺少 ID，请先核对资料');
+  const vehCount = getCompanyVehicles(comp).length;
   if (vehCount > 0) {
     alert(`无法删除企业【${comp.name}】！\n\n当前名下仍有关联的 ${vehCount} 辆公户爱车。请先在爱车专区中转移或删除车辆，再执行企业资料移除。`);
     return;
   }
 
   if (confirm(`确认删除关联企业【${comp.name}】及其营业执照备查档案吗？`)) {
-    if (comp.attachments && comp.attachments.length > 0) {
-      for (const att of comp.attachments) {
-        if (att.storedName) {
-          try {
-            await AppApi.deleteAttachment('company', att.storedName);
-          } catch (_) {}
-        }
-      }
-    }
-
-    companyList.value = companyList.value.filter(c => c.id !== comp.id && c.name !== comp.name);
-    notifyCompanyUpdate();
-    emit('toast', `已移除企业【${comp.name}】备查档案`);
+    if (!comp.id) return alert('缺少企业 ID，请先核对企业资料');
+    await props.saveCompanies(companyList.value.filter(c => c.id !== comp.id));
   }
-}
-
-function notifyCompanyUpdate() {
-  emit('update-companies', deepClone(companyList.value));
 }
 
 defineExpose({
   openAddCompanyForm,
   isEditingCompany,
-  notifyCompanyUpdate,
   companyCount: () => companyList.value.length
 });
 </script>

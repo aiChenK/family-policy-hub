@@ -10,7 +10,6 @@ import os
 import sys
 import glob
 import json
-import shutil
 import datetime
 
 # 确保能正常加载 config
@@ -19,7 +18,7 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BACKEND_DIR, '..'))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from backend import config
+from backend import config, storage_json
 
 
 def format_size(size_bytes: int) -> str:
@@ -59,10 +58,10 @@ def show_list(module_filter: str = "") -> None:
         return
 
     print("\n" + "=" * 80)
-    print(f"{'序号':<4} {'目标数据文件':<24} {'快照生成时间':<20} {'大小':<10} {'快照文件名'}")
+    print(f"{'目标数据文件':<24} {'快照生成时间':<20} {'大小':<10} {'快照文件名'}")
     print("-" * 80)
-    for idx, b in enumerate(backups, 1):
-        print(f"[{idx:<2}] {b['target']:<24} {b['mtime']:<20} {b['size']:<10} {b['filename']}")
+    for b in backups:
+        print(f"{b['target']:<24} {b['mtime']:<20} {b['size']:<10} {b['filename']}")
     print("=" * 80)
     print(f"提示: 使用 python3 backend/restore.py restore <快照文件名> 即可安全恢复。\n")
 
@@ -70,47 +69,24 @@ def show_list(module_filter: str = "") -> None:
 def restore_backup(backup_identifier: str) -> None:
     """按文件名恢复指定备份"""
     backups = list_backups()
-    matched = None
-
-    # 支持序号匹配或完整文件名匹配
     if backup_identifier.isdigit():
-        idx = int(backup_identifier)
-        if 1 <= idx <= len(backups):
-            matched = backups[idx - 1]
-    else:
-        for b in backups:
-            if b["filename"] == backup_identifier or b["filename"].startswith(backup_identifier):
-                matched = b
-                break
-
+        raise SystemExit("序号会随筛选和新增快照变化，请改用列表中的完整文件名。")
+    matched = next((b for b in backups if b['filename'] == backup_identifier), None)
     if not matched:
-        print(f"\n❌ 未找到匹配的快照文件: {backup_identifier}")
-        print("可运行 python3 backend/restore.py list 查看所有可用快照。")
-        return
-
-    src_file = matched["filepath"]
-    target_name = matched["target"]
+        raise SystemExit("找不到该快照，请核对完整文件名。")
+    target_name = matched['target']
     target_path = os.path.join(config.DATA_DIR, target_name)
-
-    # 1. 校验备份文件是否为合法 JSON
+    print(f"来源 {matched['filename']} → {target_name}")
+    if target_path == config.LEGACY_FILE:
+        print("注意：整库恢复将替换全部业务分表，附件文件不变。")
+        if not sys.stdin.isatty() or input("请确认已停止服务，输入 RESTORE 继续：") != "RESTORE":
+            raise SystemExit("已取消整库恢复。")
     try:
-        with open(src_file, 'r', encoding='utf-8') as f:
-            json.load(f)
-    except Exception as e:
-        print(f"\n❌ 快照文件损坏，无法读取解析为有效 JSON: {e}")
-        return
-
-    # 2. 覆盖前对当前目标文件做一次安全保底备份 (pre_restore)
-    if os.path.exists(target_path):
-        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        safety_backup = os.path.join(config.BACKUP_DIR, f"{target_name}.pre_restore_{ts}.bak")
-        shutil.copy2(target_path, safety_backup)
-        print(f"🛡️  已对当前最新状态创建安全回退快照: {os.path.basename(safety_backup)}")
-
-    # 3. 原子覆盖恢复
-    tmp_path = f"{target_path}.tmp"
-    shutil.copy2(src_file, tmp_path)
-    os.replace(tmp_path, target_path)
+        with open(matched['filepath'], encoding='utf-8') as f:
+            value = json.load(f)
+        storage_json.restore_snapshot(target_path, value)
+    except (OSError, ValueError, storage_json.DataError) as exc:
+        raise SystemExit(f"恢复失败，请核对快照及存储状态。{exc}") from exc
 
     print(f"\n✅ 成功恢复数据快照！")
     print(f"   源快照: {matched['filename']}")
@@ -130,7 +106,7 @@ def main():
         show_list(module)
     elif action == 'restore':
         if len(args) < 2:
-            print("❌ 请指定要恢复的备份快照文件名或序号！例如: python3 backend/restore.py restore 1")
+            print("❌ 请指定要恢复的备份完整快照文件名！")
             return
         restore_backup(args[1])
     else:

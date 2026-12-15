@@ -1,116 +1,25 @@
-# -*- coding: utf-8 -*-
-"""
-数据存储层 - JSON 结构化数据持久化：
-原子写入、多版本轮转自动备份、保单/缴费/爱车/企业数据存取与向下兼容
-"""
-
-import os
-import json
-import shutil
-import glob
+"""单进程 JSON 存储。分表与聚合冷备使用同一个可继续完成的提交批次。"""
 import datetime
+import glob
+import hashlib
+import json
+import os
+import secrets
+import shutil
+import tempfile
+import threading
+from copy import deepcopy
+from pathlib import Path
+
 from . import config
 
-
-def _is_business_identical(old_obj, new_obj) -> bool:
-    """对比两份数据是否在业务内容上完全一致（忽略 updatedAt 时间戳差异）"""
-    if isinstance(old_obj, dict) and isinstance(new_obj, dict):
-        keys = set(old_obj.keys()) | set(new_obj.keys())
-        for k in keys:
-            if k == "updatedAt":
-                continue
-            if k not in old_obj or k not in new_obj:
-                return False
-            if not _is_business_identical(old_obj[k], new_obj[k]):
-                return False
-        return True
-    return old_obj == new_obj
+LOCK = threading.RLock()
 
 
-def atomic_save_json(filepath: str, data: dict, max_backups: int = 10) -> None:
-    """先写临时文件再原子重命名 (os.replace)，带自动轮转备份，彻底防止意外断电或并发崩溃损坏"""
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
-
-    # 1. 检查文件是否已存在：若业务内容无任何变动，直接跳过落盘与冗余备份
-    if os.path.exists(filepath):
-        try:
-            with open(filepath, 'r', encoding='utf-8') as f:
-                current_data = json.load(f)
-            if _is_business_identical(current_data, data):
-                return
-        except Exception:
-            pass  # 若旧文件损坏或无法解析，继续走下方安全覆写逻辑
-
-    # 2. 写入临时文件并落盘
-    tmp_file = f"{filepath}.tmp"
-    with open(tmp_file, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-
-    # 3. 备份旧文件（仅在发生实质变动时生成有效快照）
-    if os.path.exists(filepath):
-        base_name = os.path.basename(filepath)
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        backup_file = os.path.join(config.BACKUP_DIR, f"{base_name}.{timestamp}.bak")
-        try:
-            shutil.copy2(filepath, backup_file)
-            pattern = os.path.join(config.BACKUP_DIR, f"{base_name}.*.bak")
-            existing = sorted(glob.glob(pattern), key=os.path.getmtime)
-            while len(existing) > max_backups:
-                os.remove(existing.pop(0))
-        except Exception as e:
-            print(f"[WARN] 备份失败: {e}")
-
-    # 4. 原子重命名覆盖
-    os.replace(tmp_file, filepath)
-
-
-def load_policies_data() -> dict:
-    """加载保单与被保人列表"""
-    if os.path.exists(config.POLICIES_FILE):
-        try:
-            with open(config.POLICIES_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[ERROR] 读取 policies.json 失败: {e}")
-    # 尝试从 legacy 文件还原
-    if os.path.exists(config.LEGACY_FILE):
-        try:
-            with open(config.LEGACY_FILE, 'r', encoding='utf-8') as f:
-                raw = json.load(f)
-                return {
-                    "updatedAt": raw.get("updatedAt", ""),
-                    "members": raw.get("members", []),
-                    "memberSummary": raw.get("memberSummary", {}),
-                    "familyMembers": raw.get("familyMembers", []),
-                    "policies": raw.get("policies", [])
-                }
-        except Exception:
-            pass
-    return {"updatedAt": "", "members": [], "memberSummary": {}, "familyMembers": [], "policies": []}
-
-
-def load_history_data() -> dict:
-    """加载历史已缴保费明细"""
-    if os.path.exists(config.HISTORY_FILE):
-        try:
-            with open(config.HISTORY_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[ERROR] 读取 history_payments.json 失败: {e}")
-    if os.path.exists(config.LEGACY_FILE):
-        try:
-            with open(config.LEGACY_FILE, 'r', encoding='utf-8') as f:
-                raw = json.load(f)
-                return {
-                    "updatedAt": raw.get("updatedAt", ""),
-                    "count": len(raw.get("historicalPayments", [])),
-                    "payments": raw.get("historicalPayments", [])
-                }
-        except Exception:
-            pass
-    return {"updatedAt": "", "count": 0, "payments": []}
+class DataError(Exception):
+    def __init__(self, message, status=422):
+        super().__init__(message)
+        self.status = status
 
 
 DEFAULT_INSURANCE_PHONES = {
@@ -132,178 +41,389 @@ DEFAULT_INSURANCE_PHONES = {
 }
 
 
-def load_insurance_phones_data() -> dict:
-    """加载保险机构服务与报案电话配置，不存在时自动初始化落盘"""
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    if os.path.exists(config.INSURANCE_PHONES_FILE):
-        try:
-            with open(config.INSURANCE_PHONES_FILE, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                if isinstance(data, dict) and "phones" in data:
-                    return data
-        except Exception as e:
-            print(f"[ERROR] 读取 insurance_phones.json 失败: {e}")
+TABLES = {
+    'policies': (config.POLICIES_FILE, ('policies', 'members', 'familyMembers', 'memberSummary')),
+    'vehicles': (config.VEHICLES_FILE, ('vehicles',)),
+    'companies': (config.COMPANIES_FILE, ('companies',)),
+    'history': (config.HISTORY_FILE, ('historicalPayments',)),
+    'payment-records': (config.PAYMENT_RECORDS_FILE, ('paymentRecords',)),
+    'insurance-phones': (config.INSURANCE_PHONES_FILE, ('insurancePhones',)),
+}
+DEFAULTS = {
+    'policies': [], 'members': [], 'familyMembers': [], 'memberSummary': {},
+    'historicalPayments': [], 'vehicles': [], 'companies': [],
+    'paymentRecords': {'confirmations': {}, 'archiveRecords': []},
+    'insurancePhones': DEFAULT_INSURANCE_PHONES,
+}
+STATE = os.path.join(config.DATA_DIR, '.dataset.json')
+JOURNAL = os.path.join(config.DATA_DIR, '.pending.json')
 
-    # 首次启动或文件不存在时，写入默认预设配置
-    initial_data = {
-        "updatedAt": now_str,
-        "defaultPhone": DEFAULT_INSURANCE_PHONES["defaultPhone"],
-        "phones": list(DEFAULT_INSURANCE_PHONES["phones"])
-    }
+
+def _read(path):
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def _stage(path, data):
+    with tempfile.NamedTemporaryFile(mode='w', dir=os.path.dirname(path), delete=False,
+                                     prefix='.write-', encoding='utf-8') as tmp:
+        try:
+            json.dump(data, tmp, ensure_ascii=False, indent=2, allow_nan=False)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        except (OSError, ValueError, TypeError):
+            tmp.close()
+            os.unlink(tmp.name)
+            raise
+        return tmp.name
+
+
+def backup(path, prefix=''):
+    stamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+    name = f'{os.path.basename(path)}.{prefix}{stamp}_{secrets.token_hex(4)}.bak'
+    target = os.path.join(config.BACKUP_DIR, name)
+    with open(path, 'rb') as src, open(target, 'xb') as dest:
+        os.chmod(target, 0o600)
+        shutil.copyfileobj(src, dest)
+    return name
+
+
+def _rotate(path, limit):
+    pattern = os.path.join(config.BACKUP_DIR, os.path.basename(path) + '.[0-9]*.bak')
+    for old in sorted(glob.glob(pattern), key=os.path.getmtime)[:-limit]:
+        os.remove(old)
+
+
+def atomic_save_json(filepath, data, max_backups=10):
+    with LOCK:
+        if os.path.exists(filepath):
+            if _content(_read(filepath)) == _content(data):
+                return
+            backup(filepath)
+            _rotate(filepath, max_backups)
+        os.replace(_stage(filepath, data), filepath)
+
+
+def _content(row):
+    if isinstance(row, dict):
+        return {k: v for k, v in row.items() if k != 'updatedAt'}
+    return row
+
+
+def _finish_batch():
+    # 只有所有临时文件就绪后才发布清单。崩溃后已替换的目标按散列核对。
+    if not os.path.exists(JOURNAL):
+        return
+    targets = {os.path.basename(p): p for p in [config.LEGACY_FILE, STATE, *(v[0] for v in TABLES.values())]}
+    for name, (temp, digest) in _read(JOURNAL).items():
+        path = targets[name]
+        pending = Path(config.DATA_DIR, os.path.basename(temp))
+        source = pending if pending.exists() else Path(path)
+        if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+            raise DataError('有未完成的存储批次，请停止写入并核对快照', 503)
+        if pending.exists():
+            os.replace(pending, path)
+    os.remove(JOURNAL)
+
+
+def _commit(files, restoring=False):
+    staged = {}
     try:
-        atomic_save_json(config.INSURANCE_PHONES_FILE, initial_data)
-    except Exception as e:
-        print(f"[WARN] 初始化写入 insurance_phones.json 异常: {e}")
-    return initial_data
+        for path, value in files.items():
+            tmp = _stage(path, value)
+            staged[os.path.basename(path)] = (os.path.basename(tmp), hashlib.sha256(Path(tmp).read_bytes()).hexdigest())
+            if path != STATE and os.path.exists(path):
+                backup(path, 'pre_restore_' if restoring else '')
+                _rotate(path, 5 if path == config.LEGACY_FILE else 10)
+        os.replace(_stage(JOURNAL, staged), JOURNAL)
+    except (OSError, ValueError, TypeError):
+        for tmp, _ in staged.values():
+            Path(config.DATA_DIR, tmp).unlink(missing_ok=True)
+        raise
+    _finish_batch()
 
 
-def save_insurance_phones_data(data: dict) -> None:
-    """保存保险机构电话配置"""
-    if not isinstance(data, dict):
-        data = {"defaultPhone": "", "phones": []}
-    data["updatedAt"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    atomic_save_json(config.INSURANCE_PHONES_FILE, data)
+def _table(name, data):
+    if name == 'history':
+        rows = data['historicalPayments']
+        return {'count': len(rows), 'payments': rows}
+    if name in ('payment-records', 'insurance-phones'):
+        return _content(data[TABLES[name][1][0]])
+    return {k: data[k] for k in TABLES[name][1]}
 
 
-def load_vehicles_data() -> dict:
-    """加载车辆与车险记录"""
-    if os.path.exists(config.VEHICLES_FILE):
+def from_table(name, obj):
+    if not isinstance(obj, dict):
+        raise DataError(f'{name} 必须是对象')
+    if name == 'history':
+        return {'historicalPayments': obj.get('payments')}
+    if name in ('payment-records', 'insurance-phones'):
+        return {TABLES[name][1][0]: _content(obj)}
+    return {k: obj[k] for k in TABLES[name][1] if k in obj}
+
+
+def _version(name, data):
+    raw = json.dumps(_table(name, data), sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _records(rows, field, require_id=True):
+    if not isinstance(rows, list):
+        raise DataError(f'{field} 必须是数组')
+    ids = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise DataError(f'{field} 记录必须是对象')
+        key = row.get('id')
+        if require_id or key is not None:
+            if type(key) not in (str, int) or not str(key).strip() or str(key) in ids:
+                raise DataError(f'{field} 存在缺失或重复的 ID')
+            ids.add(str(key))
+        for k in ('name', 'member', 'startDate', 'endDate', 'stopDate', 'coverageDates', 'paymentMonthDay',
+                  'paymentFrequency', 'companyName', 'company', 'plateNo', 'paymentDate'):
+            if row.get(k) is not None and not isinstance(row[k], str):
+                raise DataError(f'{field} 的 {k} 应为文本')
+        if field == 'policies':
+            if 'insuredMembers' in row and (not isinstance(row['insuredMembers'], list) or
+                                            any(not isinstance(m, str) for m in row['insuredMembers'])):
+                raise DataError('参保成员列表无效')
+            years = row.get('paymentYears')
+            if require_id and years is not None and (not str(years).isascii() or not str(years).isdigit() or not 1 <= int(years) <= 100):
+                raise DataError('缴费年限无效')
+            history = row.get('frequencyHistory', [])
+            if not isinstance(history, list) or any(not isinstance(h, dict) or type(h.get('before')) is not int
+                                                    for h in history):
+                raise DataError('历史缴费频次无效')
+        if 'attachments' in row:
+            atts = row['attachments']
+            if not isinstance(atts, list) or any(not isinstance(a, dict) or
+                    not isinstance(a.get('storedName') or a.get('url'), str) for a in atts):
+                raise DataError('附件列表无效')
+        if field == 'vehicles' and 'insuranceRecords' in row:
+            _records(row['insuranceRecords'], 'insuranceRecords', require_id)
+
+
+def _check_record(record):
+    if not isinstance(record, dict) or any(record.get(k) is not None and type(record[k]) is not bool
+                                           for k in ('paid', 'skipped', 'deleted')):
+        raise DataError('缴费确认格式错误')
+    if record.get('paidAmount') not in (None, '') and type(record['paidAmount']) not in (int, float):
+        raise DataError('实缴金额必须是数字')
+
+
+def validate(data, names, *, legacy=False):
+    for name in names:
+        for key in TABLES[name][1]:
+            value = data.get(key)
+            if not isinstance(value, type(DEFAULTS[key])):
+                raise DataError(f'缺少 {key} 或类型错误')
+            if key == 'members':
+                if any(not isinstance(m, str) for m in value):
+                    raise DataError('成员名称必须是文本')
+            elif isinstance(value, list):
+                _records(value, key, not legacy and key != 'historicalPayments')
+            elif key == 'paymentRecords':
+                if not isinstance(value.get('confirmations'), dict):
+                    raise DataError('缺少缴费确认表')
+                for rec in value['confirmations'].values():
+                    if legacy and isinstance(rec, dict):
+                        continue
+                    _check_record(rec)
+                _records(value.get('archiveRecords'), 'archiveRecords', not legacy)
+            elif key == 'insurancePhones':
+                _records(value.get('phones'), 'phones', False)
+
+
+def _snapshot():
+    _finish_batch()
+    data = deepcopy(DEFAULTS)
+    issues = []
+    legacy = {}
+    if os.path.exists(config.LEGACY_FILE):
         try:
-            with open(config.VEHICLES_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[ERROR] 读取 vehicles.json 失败: {e}")
-    return {"updatedAt": "", "vehicles": []}
-
-
-def load_companies_data() -> dict:
-    """加载关联企业与营业执照备查记录"""
-    if os.path.exists(config.COMPANIES_FILE):
-        try:
-            with open(config.COMPANIES_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[ERROR] 读取 companies.json 失败: {e}")
-    return {"updatedAt": "", "companies": []}
-
-
-def save_companies_data(data: dict) -> None:
-    """保存关联企业与营业执照备查记录"""
-    if not isinstance(data, dict):
-        data = {"companies": []}
-    data["updatedAt"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    atomic_save_json(config.COMPANIES_FILE, data)
-
-
-def load_payment_records_data() -> dict:
-    """加载保费缴费确认与归档记录"""
-    if os.path.exists(config.PAYMENT_RECORDS_FILE):
-        try:
-            with open(config.PAYMENT_RECORDS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"[ERROR] 读取 payment_records.json 失败: {e}")
-    return {"updatedAt": "", "confirmations": {}, "archiveRecords": []}
-
-
-def save_payment_records_data(data: dict) -> None:
-    """保存保费缴费确认记录"""
-    data["updatedAt"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    atomic_save_json(config.PAYMENT_RECORDS_FILE, data)
-
-
-def update_payment_confirmation(record_key: str, info: dict) -> dict:
-    """更新单笔保费手动确认状态"""
-    data = load_payment_records_data()
-    confirmations = data.setdefault("confirmations", {})
-    conf_data = info.get("confirmation", info) if isinstance(info.get("confirmation"), dict) else info
-
-    # 支持 Key 变更迁移（如修改扣费年份）：安全移除旧 Key
-    old_key = conf_data.get("oldKey") or info.get("oldKey")
-    if old_key and old_key in confirmations and old_key != record_key:
-        del confirmations[old_key]
-
-    if record_key not in confirmations:
-        confirmations[record_key] = {}
-    for k, v in conf_data.items():
-        if k not in ("recordKey", "confirmation", "oldKey"):
-            confirmations[record_key][k] = v
-    confirmations[record_key]["updatedAt"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    save_payment_records_data(data)
-    return confirmations[record_key]
-
-
-def get_aggregated_data() -> dict:
-    """向下兼容合并旧版单一 JSON 结构"""
-    p_data = load_policies_data()
-    h_data = load_history_data()
-    v_data = load_vehicles_data()
-    comp_data = load_companies_data()
-    pay_data = load_payment_records_data()
-    phone_data = load_insurance_phones_data()
-    return {
-        "updatedAt": p_data.get("updatedAt", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
-        "members": p_data.get("members", []),
-        "memberSummary": p_data.get("memberSummary", {}),
-        "familyMembers": p_data.get("familyMembers", []),
-        "policies": p_data.get("policies", []),
-        "historicalPayments": h_data.get("payments", []),
-        "paymentRecords": pay_data,
-        "vehicles": v_data.get("vehicles", []),
-        "companies": comp_data.get("companies", []),
-        "insurancePhones": phone_data
-    }
-
-
-def save_aggregated_data(data: dict) -> None:
-    """拆分保存：将前端提交的聚合全量数据分别安全写入对应分表文件"""
-    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    # 1. 拆分保存 policies.json
-    policies_payload = {
-        "updatedAt": now_str,
-        "members": data.get("members", []),
-        "memberSummary": data.get("memberSummary", {}),
-        "familyMembers": data.get("familyMembers", []),
-        "policies": data.get("policies", [])
-    }
-    atomic_save_json(config.POLICIES_FILE, policies_payload)
-
-    # 2. 若包含 paymentRecords，保存 payment_records.json
-    if "paymentRecords" in data and isinstance(data["paymentRecords"], dict):
-        save_payment_records_data(data["paymentRecords"])
-
-    # 3. 若包含 historicalPayments，独立保存 history_payments.json
-    if "historicalPayments" in data and isinstance(data["historicalPayments"], list):
-        history_payload = {
-            "updatedAt": now_str,
-            "count": len(data["historicalPayments"]),
-            "payments": data["historicalPayments"]
-        }
-        atomic_save_json(config.HISTORY_FILE, history_payload)
-
-    # 4. 若包含 vehicles，独立保存 vehicles.json
-    if "vehicles" in data and isinstance(data["vehicles"], list):
-        vehicles_payload = {
-            "updatedAt": now_str,
-            "vehicles": data["vehicles"]
-        }
-        atomic_save_json(config.VEHICLES_FILE, vehicles_payload)
-
-    # 5. 若包含 companies，独立保存 companies.json
-    if "companies" in data and isinstance(data["companies"], list):
-        companies_payload = {
-            "updatedAt": now_str,
-            "companies": data["companies"]
-        }
-        atomic_save_json(config.COMPANIES_FILE, companies_payload)
-
-    # 6. 若包含 insurancePhones，独立保存 insurance_phones.json
-    if "insurancePhones" in data and isinstance(data["insurancePhones"], dict):
-        save_insurance_phones_data(data["insurancePhones"])
-
-    # 同步写入一份 legacy 文件用于冷备
+            legacy = _read(config.LEGACY_FILE)
+            if not isinstance(legacy, dict) or not isinstance(legacy.get('policies'), list):
+                raise DataError('冷备结构错误')
+        except (ValueError, OSError, DataError):
+            issues.append('insurance_data.json')
+            legacy = {}
+    state = _read(STATE) if os.path.exists(STATE) else None
+    for name, (path, keys) in TABLES.items():
+        if os.path.exists(path):
+            try:
+                obj = _read(path)
+                values = from_table(name, obj)
+                if keys[0] not in values:
+                    raise DataError('缺少主字段')
+                # 早期保单分表没有档案字段。保留已有冷备值，新版分表缺字段时只读。
+                missing = set(keys) - values.keys()
+                if missing and state and state.get('complete'):
+                    raise DataError('分表字段缺失')
+                values.update({k: legacy[k] for k in missing if k in legacy})
+                validate({**data, **values}, [name], legacy=True)
+                data.update(values)
+                if name == 'policies':
+                    data['updatedAt'] = obj.get('updatedAt', '')
+                continue
+            except (ValueError, OSError, DataError):
+                issues.append(os.path.basename(path))
+        elif state and name in state['tables']:
+            issues.append(os.path.basename(path))
+        data.update({k: legacy[k] for k in keys if k in legacy})
+    data.setdefault('updatedAt', legacy.get('updatedAt', ''))
     try:
-        atomic_save_json(config.LEGACY_FILE, data, max_backups=5)
-    except Exception:
-        pass
+        validate(data, TABLES, legacy=True)
+    except DataError as error:
+        raise DataError('数据损坏，请核对分表与冷备后恢复', 503) from error
+    if state is None:
+        state = _identity()
+        state['complete'] = False
+        state['tables'] = [n for n, (p, _) in TABLES.items() if os.path.exists(p)]
+        atomic_save_json(STATE, state)
+    return data, state, issues
+
+
+def _identity():
+    return {'dataset': secrets.token_hex(16), 'queueKey': secrets.token_hex(32), 'tables': list(TABLES), 'complete': True}
+
+
+def _meta(data, state, issues):
+    return {'dataset': state['dataset'], 'issues': issues,
+            'versions': {name: _version(name, data) for name in TABLES}}
+
+
+def get_aggregated_data(name=None):
+    with LOCK:
+        data, state, issues = _snapshot()
+        result = _table(name, data) if name else data
+        if name:
+            path = TABLES[name][0]
+            result['updatedAt'] = (_read(path).get('updatedAt', '') if os.path.exists(path)
+                                   and os.path.basename(path) not in issues else data['updatedAt'])
+        return {**result, '_meta': _meta(data, state, issues)}
+
+
+def get_queue_key():
+    with LOCK:
+        _, state, _ = _snapshot()
+        return {'dataset': state['dataset'], 'key': state['queueKey']}
+
+
+def _persist(data, state, names, *, restoring=False):
+    stamp = datetime.datetime.now().isoformat(timespec='microseconds')
+    files = {}
+    for name, (path, _) in TABLES.items():
+        if name in names or not state.get('complete') or not os.path.exists(path):
+            files[path] = {**_table(name, data), 'updatedAt': stamp}
+    data['updatedAt'] = stamp
+    files[config.LEGACY_FILE] = data
+    if restoring or not state.get('complete'):
+        files[STATE] = {**state, 'tables': list(TABLES), 'complete': True}
+    _commit(files, restoring)
+
+
+def save_changes(payload, name=None, *, restore=False):
+    changes = payload.get('changes')
+    if name:
+        changes = from_table(name, {k: v for k, v in payload.items() if k != '_meta'})
+    if restore and 'policies' in payload and 'members' in payload and not payload.get('_meta'):
+        raise DataError('旧页面不可覆盖全库，请保留草稿并刷新', 428)
+    if not isinstance(changes, dict) or not changes or changes.keys() - DEFAULTS.keys():
+        raise DataError('请提交有效的变更模块')
+    names = [n for n, (_, fields) in TABLES.items() if changes.keys() & set(fields)]
+    if restore:
+        names = list(TABLES)
+        if payload.get('restore') is not True:
+            raise DataError('覆盖整库需要显式恢复')
+    validate(changes, names)
+    with LOCK:
+        data, state, issues = _snapshot()
+        meta = _meta(data, state, issues)
+        check_base(payload, meta, names)
+        if 'companies' in changes:
+            company_names = [(c.get('name') or '').strip() for c in changes['companies']]
+            if not all(company_names) or len(set(company_names)) != len(company_names):
+                raise DataError('企业名称为空或重名，请核对')
+        if 'companies' in changes or 'vehicles' in changes:
+            companies = {c.get('id'): c for c in changes.get('companies', data['companies'])}
+            for vehicle in changes.get('vehicles', data['vehicles']):
+                company_id = vehicle.get('companyId')
+                if company_id is None:
+                    continue
+                if type(company_id) not in (str, int) or company_id not in companies:
+                    raise DataError('请核对车辆归属，解除关联后再删除企业')
+                if vehicle.get('companyName') != companies[company_id].get('name'):
+                    raise DataError('车辆与企业名称不一致，请刷新核对', 409)
+        data.update(changes)
+        dirty = [n for n in names if meta['versions'][n] != _version(n, data)]
+        if restore:
+            state = _identity()
+            dirty = names
+        if dirty:
+            _persist(data, state, dirty, restoring=restore)
+        return {'status': 'ok', 'dataset': state['dataset'],
+                'versions': {n: _version(n, data) for n in names}}
+
+
+def check_base(payload, current, names):
+    if current['issues']:
+        raise DataError('分表或冷备损坏，当前只读，请先恢复', 503)
+    base = payload.get('_meta')
+    if not isinstance(base, dict) or not isinstance(base.get('versions'), dict):
+        raise DataError('缺少数据版本，请保留修改并刷新页面', 428)
+    if base.get('dataset') != current['dataset'] or any(
+            base['versions'].get(n) != current['versions'][n] for n in names):
+        raise DataError('资料已在其他页面更新，请保留草稿并刷新核对', 409)
+
+
+def update_payment_confirmation(payload):
+    key, old = payload.get('recordKey'), payload.get('oldKey')
+    if not isinstance(key, str) or not key or (old is not None and not isinstance(old, str)):
+        raise DataError('缴费记录键无效')
+    change = payload.get('confirmation')
+    _check_record(change)
+    expected = payload.get('expected')
+    if not isinstance(expected, dict) or key not in expected or (old and old not in expected):
+        raise DataError('缺少缴费基准，请刷新页面', 428)
+    with LOCK:
+        data, state, issues = _snapshot()
+        meta = _meta(data, state, issues)
+        check_base(payload, meta, [])
+        if not payload['_meta']['versions'].get('payment-records'):
+            raise DataError('缺少缴费表版本，请刷新页面', 428)
+        records = data['paymentRecords']['confirmations']
+        current = records.get(key)
+        migrate = old and old != key
+        if _content(current) != _content(change) or (migrate and old in records):
+            for k in (key, old):
+                if k and _content(records.get(k)) != _content(expected[k]):
+                    raise DataError('该期缴费已变化，请核对后再同步', 409)
+            if migrate:
+                records.pop(old, None)
+            records[key] = {**change, 'updatedAt': datetime.datetime.now().isoformat()}
+            _persist(data, state, ['payment-records'])
+        versions = {}
+        if payload['_meta']['versions'].get('payment-records') == meta['versions']['payment-records']:
+            versions['payment-records'] = _version('payment-records', data)
+        return {'status': 'ok', 'record': records[key], 'versions': versions}
+
+
+def restore_snapshot(path, value):
+    """仅供停服恢复工具使用。允许目标表损坏，其他损坏表必须先处理。"""
+    with LOCK:
+        if path == config.LEGACY_FILE:
+            _finish_batch()
+            data = {k: value[k] for k in DEFAULTS if k in value}
+            validate(data, TABLES)
+            _persist(data, _identity(), TABLES, restoring=True)
+            return
+        name = next((n for n, (p, _) in TABLES.items() if p == path), None)
+        if not name:
+            raise DataError('请选择业务分表或完整聚合快照')
+        changes = from_table(name, value)
+        validate(changes, [name])
+        data, _, issues = _snapshot()
+        if set(issues) - {os.path.basename(path)}:
+            raise DataError('存在其他损坏表，请使用完整聚合快照')
+        data.update(changes)
+        _persist(data, _identity(), [name], restoring=True)

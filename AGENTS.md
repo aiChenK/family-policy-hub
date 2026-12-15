@@ -96,49 +96,19 @@ docker compose up -d
 ## 常见问题
 
 ### 端口占用
-后端启动时若 8088 被占用，会自动尝试 8089
+直接以标准库运行时会尝试下一端口。FastAPI 和 `make dev` 需要先处理端口占用或修改 `PORT`。
 
 ### 前端未构建
-启动脚本会检测 `frontend/dist/` 是否存在，缺失时自动执行 `npm install && npm run build`
+双击启动脚本或 `make start` 可在缺少前端产物时执行构建。直接运行 Python 只提供 API 和构建提示。
 
 ### 数据损坏恢复与备份管理
 
-系统采用多层次的容灾与恢复机制，确保在人为误操作、意外损坏或多环境迁移时数据绝对安全：
+服务使用分表和聚合冷备，写入时校验数据版本。分表损坏或缺少已登记的分表时，服务尝试读取冷备并暂停写入及附件清理。完整操作说明见 [README](README.md)。
 
-#### 1. 智能防冗余备份机制
-- **变更感知**：在写入落盘前自动校验业务数据实质变动（忽略时间戳），未变动时不产生多余 `.bak` 文件，彻底杜绝无用副本堆积；
-- **滚动配额**：各分表独立维护最多 10 个历史版本快照（冷备文件保留 5 个）。
-
-#### 2. 方式一：一键命令行安全恢复（推荐）
-系统提供开箱即用的安全恢复脚本 `backend/restore.py`：
-```bash
-# 查看所有可用历史快照（亦可按模块筛选，如: vehicles, policies, companies）
-python3 backend/restore.py list [模块名]
-
-# 执行恢复（支持指定快照序号或完整文件名）
-python3 backend/restore.py restore 1
-```
-> **安全保底**：脚本在执行覆盖前，会自动对当前最新数据生成一份 `*.pre_restore_<时间戳>.bak` 快照，确保任何恢复操作 100% 可逆、可随时反悔撤销。
-
-#### 3. 方式二：手动单表精准替换（直接复制）
-数据已彻底分表解耦，单模块误删或异常时无需全量回滚，直接复制对应备份即可：
-
-| 业务模块 | 数据主文件 | 对应恢复命令示例 |
-| :--- | :--- | :--- |
-| **车险与爱车** | `data/vehicles.json` | `cp data/backups/vehicles.json.<时间戳>.bak data/vehicles.json` |
-| **家庭人身保单** | `data/policies.json` | `cp data/backups/policies.json.<时间戳>.bak data/policies.json` |
-| **缴费台账与确认** | `data/payment_records.json` | `cp data/backups/payment_records.json.<时间戳>.bak data/payment_records.json` |
-| **历史已缴明细** | `data/history_payments.json` | `cp data/backups/history_payments.json.<时间戳>.bak data/history_payments.json` |
-| **关联企业备查** | `data/companies.json` | `cp data/backups/companies.json.<时间戳>.bak data/companies.json` |
-| **全量冷备还原** | `data/insurance_data.json` | `cp data/backups/insurance_data.json.<时间戳>.bak data/insurance_data.json` |
-
-#### 4. 方式三：系统内置容灾自愈降级
-- 后端在读取各分表时，若遇到文件缺失或格式损坏，会自动回退读取全量聚合冷备文件 `data/insurance_data.json` 并提取对应数据，保障服务正常启动与加载；
-- 若机构电话文件 `insurance_phones.json` 损坏，系统会自动从代码预设库自愈重建。
-
-#### 5. 方式四：前端 Web 界面离线导出与导入
-- **导出**：在界面设置中点击导出全量数据为 `family_insurance_backup_YYYY-MM-DD.json` 文件；
-- **导入**：在界面上传历史导出的 JSON 文件，前端会自动校验结构完整性并提交保存落盘。
+- 停服后备份整个 `data/`，包括隐藏文件和附件。JSON 快照只保存附件引用。
+- 使用 `python3 backend/restore.py list [模块名]` 查看快照。恢复只接受完整文件名，执行 `python3 backend/restore.py restore <完整快照文件名>`。
+- 恢复前保留 `pre_restore_` 副本。选择完整聚合冷备会同时还原各分表，需确认目标。单独复制聚合文件不会覆盖仍可读的分表。
+- 旧版纯保单备份只能明确选择部分导入。整库恢复前先在各设备处理待同步记录。
 
 ## 版本发布与 CHANGELOG 规范
 

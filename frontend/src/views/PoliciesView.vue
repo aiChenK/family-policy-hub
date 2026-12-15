@@ -153,6 +153,7 @@
 </template>
 
 <script setup>
+import { coverageStatus } from '../utils/payment-schedule.js';
 import { ref, computed, watch } from 'vue';
 import PolicyCard from '../components/policy/PolicyCard.vue';
 import PolicyTable from '../components/policy/PolicyTable.vue';
@@ -228,7 +229,7 @@ const filteredPolicies = computed(() => {
         return false;
       }
     }
-    if (filterStatus.value === 'active' && p.status !== 'active') return false;
+    if (filterStatus.value === 'active' && coverageStatus(p) !== '在保') return false;
     if (filterStatus.value === 'stopped' && p.status !== 'stopped') return false;
 
     if (query) {

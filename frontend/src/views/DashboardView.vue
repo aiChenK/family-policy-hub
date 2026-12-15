@@ -2,7 +2,8 @@
   <section class="space-y-4 sm:space-y-6">
     <!-- 顶部状态与警示横幅 -->
     <DashboardAlertBanner
-      v-if="unpaidCount || vehiclesExpiringCount || nearDueCount"
+      v-if="unpaidCount || vehiclesExpiringCount || nearDueCount || nearRenewals.length"
+      :near-renewals="nearRenewals"
       :unpaid-count="unpaidCount"
       :unpaid-amount="unpaidAmount"
       :vehicles-expiring-count="vehiclesExpiringCount"
@@ -130,7 +131,7 @@
       <!-- 有车辆时卡片网格 -->
       <div v-if="vehicles.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <button type="button"
-          v-for="{ veh, policy, days } in vehicleSummaries"
+          v-for="{ veh, policy, days, status, renewed, needsRenewal } in vehicleSummaries"
           :key="veh.id"
           @click="$emit('navigate-to-vehicles')"
           class="text-left p-4 rounded-xl border border-slate-200 hover:border-sky-300 hover:shadow-md transition cursor-pointer bg-slate-50/50 flex flex-col justify-between group"
@@ -167,23 +168,23 @@
                 已脱保
               </span>
               <span
-                v-else-if="days !== null && days <= 30"
+                v-else-if="needsRenewal"
                 class="text-xs px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-200 flex items-center space-x-1"
               >
                 <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
                 <span>{{ days === 0 ? '今日到期' : `剩 ${days} 天` }}</span>
               </span>
               <span
-                v-else-if="policy"
+                v-else-if="status === '在保'"
                 class="text-xs px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-700 border border-emerald-200"
               >
-                在保中
+                {{ renewed ? '已续保' : '在保中' }}
               </span>
               <span
                 v-else
                 class="text-xs px-2 py-0.5 rounded-full font-medium bg-slate-200 text-slate-600"
               >
-                待录保单
+                {{ status }}
               </span>
             </div>
 
@@ -234,11 +235,13 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { formatMoney } from '../utils/helpers.js';
-import { getActivePolicy, getLatestPolicy, getDaysUntilExpire } from '../utils/vehicle-helpers.js';
+import { vehicleCoverage } from '../utils/vehicle-helpers.js';
 import { AppCharts } from '../utils/charts.js';
 import DashboardAlertBanner from '../components/dashboard/DashboardAlertBanner.vue';
 
 const props = defineProps({
+  today: String,
+  nearRenewals: { type: Array, default: () => [] },
   unpaidCount: { type: Number, default: 0 },
   unpaidAmount: { type: Number, default: 0 },
   nearDueCount: { type: Number, default: 0 },
@@ -302,11 +305,10 @@ function countPoliciesByMember(name) {
 // 台账按应缴日倒序排列，最后一笔待缴记录最接近今天。
 const nextPayment = computed(() => props.allPaymentSchedule.filter(item => item.isNearUpcoming).at(-1));
 
-const vehicleSummaries = computed(() => props.vehicles.map(veh => ({
-  veh,
-  policy: getActivePolicy(veh) || getLatestPolicy(veh),
-  days: getDaysUntilExpire(veh)
-})));
+const vehicleSummaries = computed(() => props.vehicles.map(veh => {
+  const { target, days, status, renewed, needsRenewal } = vehicleCoverage(veh, props.today);
+  return { veh, policy: target, days, status, renewed, needsRenewal };
+}));
 
 function updateCharts() {
   nextTick(() => {
@@ -314,7 +316,7 @@ function updateCharts() {
       AppCharts.renderTrendChart(trendCanvas.value, props.allPaymentSchedule);
     }
     if (memberPieCanvas.value) {
-      AppCharts.renderMemberPieChart(memberPieCanvas.value, props.activePolicies);
+      AppCharts.renderMemberPieChart(memberPieCanvas.value, props.memberSummary);
     }
   });
 }
@@ -324,7 +326,7 @@ onMounted(() => {
 });
 
 watch(
-  () => [props.allPaymentSchedule, props.activePolicies],
+  () => [props.allPaymentSchedule, props.memberSummary],
   () => {
     updateCharts();
   },

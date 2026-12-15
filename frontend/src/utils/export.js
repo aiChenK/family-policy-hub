@@ -33,11 +33,20 @@ export function importFromJson(file) {
     reader.onload = (e) => {
       try {
         const json = JSON.parse(e.target.result);
-        const payload = json.data || json;
-        if (!payload.policies && !Array.isArray(payload)) {
-          throw new Error('未识别的 JSON 备份格式，需包含 policies 保单列表');
+        if (Array.isArray(json)) {
+          resolve({ data: { policies: json }, partial: true });
+          return;
         }
-        resolve(payload);
+        if (json?.version !== undefined && json.version !== '2.0') throw new Error('不支持的备份版本');
+        const payload = json?.data ?? json;
+        if (!Array.isArray(payload?.policies)) throw new Error('缺少保单列表');
+        const partial = !json.version && Object.keys(payload).every(k => ['policies', 'updatedAt'].includes(k));
+        if (!partial && (!['members', 'familyMembers', 'historicalPayments', 'companies', 'vehicles']
+          .every(key => Array.isArray(payload[key])) || !payload.paymentRecords?.confirmations ||
+          !Array.isArray(payload.paymentRecords.archiveRecords) || !payload.memberSummary)) {
+          throw new Error('备份缺少完整业务分表，已停止恢复');
+        }
+        resolve({ data: payload, partial });
       } catch (err) {
         reject(new Error('JSON 文件解析失败: ' + err.message));
       }
@@ -50,11 +59,12 @@ export function importFromJson(file) {
 /**
  * 导出当前生效在缴保单为 iCalendar (.ics) 日历日程文件
  * 支持一键导入 Apple 日历、Google Calendar、Outlook 等
- * @param {Array} activePolicies 正常在保的保单列表
+ * @param {Array} payments 台账中本年人身险缴费安排
  */
-export function exportToICS(activePolicies = []) {
+export function exportToICS(payments) {
   const today = new Date();
-  const currentYear = today.getFullYear();
+  const years = [...new Set(payments.map(item => item.year))].sort();
+  const range = years.join('-') || today.getFullYear();
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -65,26 +75,11 @@ export function exportToICS(activePolicies = []) {
     'X-WR-TIMEZONE:Asia/Shanghai'
   ];
 
-  (activePolicies || []).forEach(p => {
-    let month = 1;
-    let day = 1;
-    if (p.paymentMonthDay && p.paymentMonthDay.includes('-')) {
-      const parts = p.paymentMonthDay.split('-');
-      month = parseInt(parts[0], 10);
-      day = parseInt(parts[1], 10);
-    } else if (p.startDate) {
-      const parts = p.startDate.split('-');
-      if (parts.length >= 3) {
-        month = parseInt(parts[1], 10);
-        day = parseInt(parts[2], 10);
-      }
-    }
-    const monthStr = String(month).padStart(2, '0');
-    const dayStr = String(day).padStart(2, '0');
-    const startStr = `${currentYear}${monthStr}${dayStr}T090000`;
-    const endStr = `${currentYear}${monthStr}${dayStr}T100000`;
-    const uid = `policy-${p.id}-${currentYear}@family-insurance`;
-
+  payments.forEach(p => {
+    const day = p.dueDate.replaceAll('-', '');
+    const startStr = `${day}T090000`;
+    const endStr = `${day}T100000`;
+    const uid = `policy-${p.policyId}-${p.year}${p.month ? '-' + p.month : ''}@family-insurance`;
     ics.push(
       'BEGIN:VEVENT',
       `UID:${uid}`,
@@ -104,5 +99,5 @@ export function exportToICS(activePolicies = []) {
 
   ics.push('END:VCALENDAR');
   const content = ics.join('\r\n');
-  downloadFile(content, `family_insurance_calendar_${currentYear}.ics`, 'text/calendar;charset=utf-8');
+  downloadFile(content, `family_insurance_calendar_${range}.ics`, 'text/calendar;charset=utf-8');
 }

@@ -77,9 +77,9 @@
             <i class="fa-solid fa-check"></i>
           </div>
           <div>
-            <h4 class="text-sm font-semibold text-slate-800">存储状态极佳，无冗余附件</h4>
+            <h4 class="text-sm font-semibold text-slate-800">当前没有待清理附件</h4>
             <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-              当前所有上传的保单合同、发票和照片均在保单列表中有合法归属，没有产生任何废弃孤立文件。
+              只列出已上传超过 24 小时且没有当前记录引用的文件。
             </p>
           </div>
         </div>
@@ -88,7 +88,7 @@
         <div v-else class="space-y-3">
           <div class="flex items-center justify-between text-xs text-slate-600 font-medium">
             <span>待清理孤儿文件列表 ({{ stats.orphanCount }} 项)</span>
-            <span class="text-amber-600 text-[11px]">可安全清理，不影响现有任何保单</span>
+            <span class="text-amber-600 text-[11px]">请核对草稿和历史快照</span>
           </div>
 
           <div class="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 max-h-60 overflow-y-auto custom-scrollbar">
@@ -98,11 +98,12 @@
               class="px-4 py-2.5 flex items-center justify-between hover:bg-slate-50 text-xs transition"
             >
               <div class="flex items-center space-x-2.5 truncate flex-1 mr-3">
+                <input type="checkbox" :value="item" v-model="selected" :aria-label="'选择 ' + item.storedName" />
                 <span
                   class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0"
                   :class="item.category === 'vehicle' ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-sky-700'"
                 >
-                  {{ item.category === 'vehicle' ? '车辆附件' : '人身保单' }}
+                  {{ item.category === 'vehicle' ? '车辆附件' : item.category === 'company' ? '企业资料' : '人身保单' }}
                 </span>
                 <span class="text-slate-700 font-mono truncate" :title="item.storedName">
                   {{ item.storedName }}
@@ -120,7 +121,7 @@
             <i class="fa-solid fa-circle-info text-amber-600 text-sm mt-0.5"></i>
             <div>
               <strong>小贴士：</strong>
-              当您删除保单、车辆档案或单期续保记录时，若未同步清理附件，便会产生孤儿文件。清理这些文件能直接为服务器节省磁盘，并在后续备份时减少不必要的数据传输。
+              最近 24 小时上传的文件暂不清理。请保留仍在草稿中使用的文件。历史快照只有附件引用，删除原件前请先备份附件目录。
             </div>
           </div>
         </div>
@@ -151,11 +152,11 @@
             v-if="stats.orphanCount > 0"
             type="button"
             @click="handleClean"
-            :disabled="scanning || cleaning"
+            :disabled="scanning || cleaning || !selected.length"
             class="inline-flex items-center space-x-1 sm:space-x-1.5 px-3 sm:px-4 py-1.5 sm:py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 rounded-xl transition shadow-md shadow-rose-200 disabled:opacity-50"
           >
             <i class="fa-solid" :class="cleaning ? 'fa-spinner fa-spin' : 'fa-trash-can'"></i>
-            <span>{{ cleaning ? '清理中...' : `一键清理 (${stats.orphanSizeFormatted})` }}</span>
+            <span>{{ cleaning ? '清理中...' : `删除所选 (${selected.length})` }}</span>
           </button>
         </div>
       </div>
@@ -173,6 +174,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:show', 'toast']);
 
+const selected = ref([]);
 const scanning = ref(false);
 const cleaning = ref(false);
 const stats = ref({
@@ -194,6 +196,7 @@ watch(() => props.show, (newVal) => {
 
 async function fetchOrphans() {
   scanning.value = true;
+  selected.value = [];
   try {
     const res = await AppApi.getOrphanAttachments();
     if (res && res.status === 'ok') {
@@ -207,15 +210,15 @@ async function fetchOrphans() {
 }
 
 async function handleClean() {
-  if (!confirm(`确认彻底删除这 ${stats.value.orphanCount} 个无引用孤儿附件吗？此操作将释放 ${stats.value.orphanSizeFormatted} 磁盘空间。`)) {
+  if (!confirm(`确认彻底删除选中的 ${selected.value.length} 个原件？请确保历史附件已另行备份。`)) {
     return;
   }
 
   cleaning.value = true;
   try {
-    const res = await AppApi.cleanOrphanAttachments();
+    const res = await AppApi.cleanOrphanAttachments(selected.value);
     if (res && res.status === 'ok') {
-      emit('toast', `成功清理 ${res.cleanedCount} 个冗余文件，释放空间 ${res.freedSizeFormatted}！`, 'success');
+      emit('toast', `已清理 ${res.cleanedCount} 件，跳过或失败 ${res.failedCount} 件`, res.failedCount ? 'error' : 'success');
       // 重新扫描更新状态
       await fetchOrphans();
     }

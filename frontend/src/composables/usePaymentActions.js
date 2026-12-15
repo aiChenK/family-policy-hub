@@ -1,70 +1,134 @@
+import { ref } from 'vue';
 import { getTodayStr } from '../utils/helpers.js';
 import { AppApi } from '../api/index.js';
 import { exportToJson, importFromJson, exportToICS } from '../utils/export.js';
+import { applyPaymentChange, calcMemberSummary } from './useAppData.js';
 
-export function usePaymentActions({ data, activePolicies, saveData, showToast }) {
-  const togglePaymentConfirm = async (item, targetPaidStatus) => {
-    // 若未传入 targetPaidStatus，则取当前 isPaid 的反向状态
-    const newPaid = targetPaidStatus !== undefined ? targetPaidStatus : !item.isPaid;
-    const todayStr = getTodayStr();
+export function usePaymentActions({ data, meta, queueError, saving, calendarGroups, pendingPayments, isApiConnected, saveData, showToast }) {
+  const paymentEditor = ref(null);
+  const skipTarget = ref(null);
+  const savingPayment = ref(false);
 
-    if (!data.value.paymentRecords) {
-      data.value.paymentRecords = { updatedAt: '', confirmations: {}, archiveRecords: [] };
+  function openPaymentEditor(record = null, confirmPayment = false, policy = null) {
+    paymentEditor.value = { record, confirmPayment, policy };
+  }
+
+  async function savePaymentRecordDetail({ key, oldKey, policyId, year, paid, paidAmount, paidDate, note }) {
+    const existing = data.value.paymentRecords?.confirmations?.[key];
+    if (key !== paymentEditor.value?.record?.key && existing) {
+      const detail = existing.skipped || existing.deleted ? '已忽略' : existing.paid === false ? '扣款异常' : '已有记录';
+      if (!confirm(`本期${detail}，确认覆盖原有金额、日期和备注吗？`)) return;
     }
-    if (!data.value.paymentRecords.confirmations) {
-      data.value.paymentRecords.confirmations = {};
-    }
+    const record = { policyId, year, paid, paidAmount, paidDate, note, skipped: false, deleted: false, skipReason: '', preservedStatus: false };
+    const saved = await persist({ key, oldKey, record }, '缴费记录已保存');
+    if (saved) paymentEditor.value = null;
+  }
 
-    const conf = {
-      policyId: item.policyId || 0,
-      year: item.year,
-      paid: newPaid,
-      paidDate: newPaid ? (item.paidDate || item.dueDate || todayStr) : '',
-      paidAmount: item.premium,
-      note: newPaid ? (item.isVehicle ? '录入已支付' : (item.isArchive ? '历史归档已确认' : '系统自动代扣/已确认')) : '手动标记扣款失败/未缴',
-      confirmedAt: new Date().toLocaleString()
+  function togglePaymentConfirm(item, paid) {
+    const paidDate = paid ? (item.paidDate || getTodayStr()) : '';
+    return persist({
+      key: item.key,
+      oldKey: item.oldKey,
+      record: {
+        policyId: item.policyId, year: item.year, paid, paidDate,
+        paidAmount: item.paidAmount, note: item.note, skipped: false, deleted: false
+      }
+    }, paid ? '已确认缴费' : '已标记扣款异常');
+  }
+
+  async function skipPaymentRecord(reason) {
+    const item = skipTarget.value;
+    const restore = item.status === 'skipped';
+    const existing = data.value.paymentRecords?.confirmations?.[item.oldKey || item.key];
+    const record = {
+      policyId: item.policyId, year: item.year,
+      paid: existing?.paid ?? null, paidDate: existing?.paidDate ?? '',
+      paidAmount: existing?.paidAmount ?? null, note: item.note,
+      skipped: !restore, deleted: !restore, preservedStatus: !restore,
+      skipReason: restore ? '' : reason
     };
-    data.value.paymentRecords.confirmations[item.key] = conf;
+    // 旧版忽略时会强制写入未缴，恢复时需要重新判断。
+    if (restore && existing?.paid === false && !existing.preservedStatus) {
+      record.paid = null;
+    }
+    const message = restore ? '已恢复本期记录' : '已忽略本期，可在台账的“更多”中恢复';
+    if (await persist({ key: item.key, oldKey: item.oldKey, record }, message)) {
+      skipTarget.value = null;
+      paymentEditor.value = null;
+    }
+  }
 
+  async function persist(change, message) {
+    if (savingPayment.value || saving.value) return false;
+    if (queueError.value || meta.value?.issues.length || !meta.value) {
+      showToast('请先核对本机暂存和数据读取状态', 'error');
+      return false;
+    }
+    if (pendingPayments.value.length && isApiConnected.value) {
+      showToast('请先核对并同步上次暂存的记录', 'error');
+      return false;
+    }
+    savingPayment.value = true;
     try {
-      await AppApi.confirmPaymentRecord(item.key, conf);
-      showToast(newPaid ? `已确认：${item.member} - ${item.name} (${item.year}年) 状态正常已扣款` : `已将 ${item.name} (${item.year}年) 标记为扣款异常/未缴`, newPaid ? 'success' : 'info');
-    } catch (e) {
-      await saveData();
+      change.record.confirmedAt = new Date().toLocaleString();
+      const records = data.value.paymentRecords.confirmations;
+      change.expected = { [change.key]: records[change.key] ?? null };
+      if (change.oldKey) change.expected[change.oldKey] = records[change.oldKey] ?? null;
+      change.record = { ...records[change.oldKey || change.key], ...change.record };
+      const saved = !pendingPayments.value.length && await sendChange(change);
+      if (!saved) {
+        const pending = [...pendingPayments.value, change];
+        await AppApi.storePendingPayments(pending);
+        pendingPayments.value = pending;
+      }
+      applyPaymentChange(data.value, saved ? { ...change, record: saved } : change);
+      showToast(saved ? message : '连接中断，缴费变更已暂存本机，请联网后同步', saved ? 'success' : 'info');
+      return true;
+    } catch (error) {
+      if (error.status !== 401) showToast(`缴费保存失败，请重试（${error.message}）`, 'error');
+      return false;
+    } finally {
+      savingPayment.value = false;
     }
-  };
+  }
 
-  const confirmAllDuePayments = async (dueList) => {
-    if (!dueList || dueList.length === 0) {
-      showToast('当前筛选条件下无待核实保费', 'info');
-      return;
-    }
-    if (!confirm(`确认将当前筛选的 ${dueList.length} 笔到期保费全部标记为“已缴费”吗？`)) {
-      return;
-    }
-    const todayStr = getTodayStr();
-    if (!data.value.paymentRecords) {
-      data.value.paymentRecords = { updatedAt: '', confirmations: {}, archiveRecords: [] };
-    }
-    if (!data.value.paymentRecords.confirmations) {
-      data.value.paymentRecords.confirmations = {};
-    }
+  async function sendChange(change) {
+    const base = meta.value;
+    const result = await AppApi.confirmPaymentRecord(change, base);
+    if (meta.value !== base) throw new Error('访问状态已变更，请重新登录核对');
+    isApiConnected.value = !!result;
+    if (!result) return null;
+    Object.assign(base.versions, result.versions);
+    return result.record;
+  }
 
-    dueList.forEach(item => {
-      data.value.paymentRecords.confirmations[item.key] = {
-        policyId: item.policyId,
-        year: item.year,
-        paid: true,
-        paidDate: item.dueDate <= todayStr ? item.dueDate : todayStr,
-        paidAmount: item.premium,
-        note: '批量确认已缴',
-        confirmedAt: new Date().toLocaleString()
-      };
-    });
-
-    await saveData();
-    showToast(`成功批量确认 ${dueList.length} 笔保费！`);
-  };
+  async function syncPayments() {
+    if (savingPayment.value || saving.value || !pendingPayments.value.length) return;
+    const summary = pendingPayments.value.map(({ key, record }) =>
+      `${key} · ${record.skipped ? '忽略' : record.paid ? '已缴' : '未缴或待核实'} · ${record.paidAmount ?? '按保单'}`
+    ).join('\n');
+    if (!confirm(`确认向当前资料库同步以下缴费记录？\n${summary}`)) return;
+    savingPayment.value = true;
+    try {
+      while (pendingPayments.value.length) {
+        const change = pendingPayments.value[0];
+        const record = await sendChange(change);
+        if (!record) {
+          showToast('连接中断，未确认的记录仍保存在本机', 'info');
+          return;
+        }
+        const remaining = pendingPayments.value.slice(1);
+        await AppApi.storePendingPayments(remaining);
+        pendingPayments.value = remaining;
+        applyPaymentChange(data.value, { ...change, record });
+      }
+      showToast('暂存的缴费记录已同步');
+    } catch (error) {
+      if (error.status !== 401) showToast(`同步暂停，剩余记录已保留。${error.message}`, 'error');
+    } finally {
+      savingPayment.value = false;
+    }
+  }
 
   const handleExportJson = () => {
     try {
@@ -77,11 +141,29 @@ export function usePaymentActions({ data, activePolicies, saveData, showToast })
 
   const handleImportJson = async (file) => {
     try {
-      const imported = await importFromJson(file);
-      if (confirm(`已成功解析备份文件，包含 ${(imported.policies || []).length} 笔保单。确认覆盖当前数据吗？`)) {
-        data.value = imported;
-        await saveData();
-        showToast('数据恢复成功并已落盘！');
+      if (pendingPayments.value.length || savingPayment.value || queueError.value) {
+        throw new Error('请先处理本机待同步记录');
+      }
+      const { data: imported, partial } = await importFromJson(file);
+      const { members, familyMembers, insurancePhones } = data.value;
+      if (partial) {
+        if (!confirm(`仅替换保单列表（${imported.policies.length} 份），保留成员和其他分表。确认继续？`)) return;
+        await saveData({ policies: imported.policies, members, familyMembers,
+          memberSummary: calcMemberSummary(members, imported.policies) });
+        return;
+      }
+      const changes = { ...imported };
+      delete changes.updatedAt;
+      delete changes._meta;
+      if (!Object.hasOwn(changes, 'insurancePhones')) changes.insurancePhones = insurancePhones;
+      const rows = { 成员: changes.members, 成员档案: changes.familyMembers, 保单: changes.policies,
+        企业: changes.companies, 车辆: changes.vehicles, 历史: changes.historicalPayments,
+        电话: changes.insurancePhones?.phones, 缴费确认: Object.keys(changes.paymentRecords?.confirmations || {}),
+        归档: changes.paymentRecords?.archiveRecords };
+      const summary = Object.entries(rows).map(([label, items]) =>
+        `${label} · ${items?.length || '将清空'}`).join('\n');
+      if (confirm(`恢复将覆盖当前资料。请先单独备份附件。\n${summary}\n确认继续？`)) {
+        await saveData(changes, true);
       }
     } catch (e) {
       showToast(e.message, 'error');
@@ -90,117 +172,16 @@ export function usePaymentActions({ data, activePolicies, saveData, showToast })
 
   const handleExportIcs = () => {
     try {
-      exportToICS(activePolicies.value);
+      exportToICS(calendarGroups.value.flatMap(group => group.items).filter(item => !item.isVehicle));
       showToast('已导出人身险日历，请在日历应用中导入');
     } catch (e) {
       showToast('导出日历失败: ' + e.message, 'error');
     }
   };
 
-  /**
-   * 保存或更新缴费记录详细信息（支持单期金额调整、日期修改、新一年续费登记）
-   */
-  const savePaymentRecordDetail = async (payload) => {
-    let { key, oldKey, policyId, year, paid, paidAmount, paidDate, note } = payload;
-    
-    // 若具备 policyId 与 year，自动校准为系统规范的标准 Key: p_{policyId}_{year}
-    if (!payload.isVehicle && policyId && year) {
-      const standardKey = `p_${policyId}_${year}`;
-      if (!key) {
-        key = standardKey;
-      } else if (key !== standardKey) {
-        if (!oldKey) oldKey = key;
-        key = standardKey;
-      }
-    }
-    if (!key) return;
-
-    if (!data.value.paymentRecords) {
-      data.value.paymentRecords = { updatedAt: '', confirmations: {}, archiveRecords: [] };
-    }
-    if (!data.value.paymentRecords.confirmations) {
-      data.value.paymentRecords.confirmations = {};
-    }
-
-    // 若发生了 Key 迁移变更（如用户修改了扣费年份），自动清理旧 Key 避免残留幽灵流水
-    if (oldKey && oldKey !== key && data.value.paymentRecords.confirmations[oldKey]) {
-      delete data.value.paymentRecords.confirmations[oldKey];
-    }
-
-    const conf = {
-      policyId: policyId || 0,
-      year: Number(year),
-      paid: paid !== false,
-      paidDate: paidDate || '',
-      paidAmount: Number(paidAmount) || 0,
-      note: note || '',
-      skipped: false,
-      deleted: false,
-      confirmedAt: new Date().toLocaleString()
-    };
-    if (oldKey && oldKey !== key) {
-      conf.oldKey = oldKey;
-    }
-    data.value.paymentRecords.confirmations[key] = conf;
-
-    // 若对应的是历史归档记录，同步更新 archiveRecords 原生条目
-    if (data.value.paymentRecords.archiveRecords) {
-      const targetArch = data.value.paymentRecords.archiveRecords.find(a => a.id === key);
-      if (targetArch) {
-        targetArch.premium = conf.paidAmount;
-        if (conf.paidDate) targetArch.paymentDate = conf.paidDate;
-        targetArch.paid = conf.paid;
-        targetArch.note = conf.note;
-      }
-    }
-
-    try {
-      await AppApi.confirmPaymentRecord(key, conf);
-      showToast(`缴费记录已更新保存（${year}年，¥${conf.paidAmount}）`, 'success');
-    } catch (e) {
-      await saveData();
-    }
-  };
-
-  /**
-   * 将某一期记录标记为断缴/排除（从台账流水中剔除）
-   */
-  const skipPaymentRecord = async (item) => {
-    if (!item || !item.key) return;
-
-    if (!data.value.paymentRecords) {
-      data.value.paymentRecords = { updatedAt: '', confirmations: {}, archiveRecords: [] };
-    }
-    if (!data.value.paymentRecords.confirmations) {
-      data.value.paymentRecords.confirmations = {};
-    }
-
-    const conf = {
-      policyId: item.policyId || 0,
-      year: item.year,
-      paid: false,
-      skipped: true,
-      deleted: true,
-      note: item.isArchive ? '历史归档记录已从台账剔除' : '中途断缴/未参保 (已从台账剔除)',
-      confirmedAt: new Date().toLocaleString()
-    };
-    data.value.paymentRecords.confirmations[item.key] = conf;
-
-    try {
-      await AppApi.confirmPaymentRecord(item.key, conf);
-      showToast(`已将 ${item.name} (${item.year}年) 标记为断缴并从台账剔除`, 'info');
-    } catch (e) {
-      await saveData();
-    }
-  };
-
   return {
-    togglePaymentConfirm,
-    confirmAllDuePayments,
-    savePaymentRecordDetail,
-    skipPaymentRecord,
-    handleExportJson,
-    handleImportJson,
-    handleExportIcs
+    paymentEditor, openPaymentEditor, skipTarget, savingPayment, syncPayments,
+    togglePaymentConfirm, savePaymentRecordDetail, skipPaymentRecord,
+    handleExportJson, handleImportJson, handleExportIcs
   };
 }

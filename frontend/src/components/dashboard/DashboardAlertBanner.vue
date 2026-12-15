@@ -15,6 +15,17 @@
       <span class="flex-1 text-sm font-semibold">{{ vehiclesExpiringCount }} 辆车已脱保或将在 30 天内到期</span>
       <i class="fa-solid fa-chevron-right text-xs"></i>
     </button>
+    <button v-if="nearRenewals.length" @click="$emit('navigate-to-payments', 'renewal')"
+      class="flex items-center gap-3 w-full p-4 rounded-xl text-left bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100">
+      <i class="fa-regular fa-calendar"></i>
+      <span class="flex-1 text-sm">
+        <strong>{{ nearRenewals.length }} 份保单已到续保日或将在 30 天内续保</strong>
+        <span v-for="item in nearRenewals" :key="item.key" class="block mt-1 text-xs">
+          <time :datetime="item.dueDate">{{ item.dueDate }}</time> · {{ item.member }} · {{ item.name }}
+        </span>
+      </span>
+      <span class="text-xs shrink-0">待续保 <i class="fa-solid fa-chevron-right"></i></span>
+    </button>
     <button v-if="nearDueCount" @click="$emit('navigate-to-calendar')"
       class="flex items-center gap-3 w-full p-4 rounded-xl text-left bg-sky-50 border border-sky-100 text-sky-900 hover:bg-sky-100">
       <span class="min-w-0 flex-1 text-sm">
@@ -33,6 +44,7 @@
 import { formatMoney } from '../../utils/helpers.js';
 
 defineProps({
+  nearRenewals: { type: Array, default: () => [] },
   unpaidCount: { type: Number, default: 0 },
   unpaidAmount: { type: Number, default: 0 },
   vehiclesExpiringCount: { type: Number, default: 0 },

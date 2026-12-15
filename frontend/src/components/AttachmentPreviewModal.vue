@@ -68,7 +68,7 @@
 
           <!-- 下载原件按钮 -->
           <a
-            :href="downloadUrl"
+            :href="imageObjectUrl || undefined"
             :download="currentAttachment.name || 'attachment'"
             class="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 h-11 sm:h-9 rounded-lg bg-sky-700 hover:bg-sky-500 active:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
             title="下载原始文件到本地"
@@ -138,7 +138,7 @@
           <p class="text-sm font-medium text-slate-200 max-w-md">{{ errorMessage }}</p>
           <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
             <a
-              :href="downloadUrl"
+              :href="imageObjectUrl || undefined"
               :download="currentAttachment.name || 'attachment'"
               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
             >
@@ -146,7 +146,8 @@
               <span>下载到本地查看</span>
             </a>
             <a
-              :href="inlineUrl"
+              v-if="imageObjectUrl && detectedType"
+              :href="imageObjectUrl"
               target="_blank"
               rel="noopener"
               class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition"
@@ -214,7 +215,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
-import { AppApi, getAttachmentUrl, getAttachmentDownloadUrl } from '../api/index.js';
+import { AppApi } from '../api/index.js';
 import { useAttachmentPreview, isPdfAttachment, isImageAttachment } from '../composables/useAttachmentPreview.js';
 
 const {
@@ -251,13 +252,6 @@ const canvasRefs = new Map();
 const renderTasks = new Map();
 const renderingPages = new Set();
 const pageVisibilityMap = new Map();
-
-const inlineUrl = computed(() => getAttachmentUrl(currentAttachment.value?.url || ''));
-const downloadUrl = computed(() => {
-  const att = currentAttachment.value;
-  if (!att?.url) return '';
-  return getAttachmentDownloadUrl(att.url, att.name || '');
-});
 
 const imageStyle = computed(() => {
   if (zoom.value === 1) {
@@ -520,7 +514,11 @@ async function loadCurrentAttachment() {
   activeFetchController = new AbortController();
 
   try {
-    const safeUrl = encodeURI(att.url);
+    const url = new URL(att.url, location.origin);
+    if (url.origin !== location.origin || !url.pathname.startsWith('/api/attachments/')) {
+      throw new Error('仅支持本站附件，请核对原件地址');
+    }
+    const safeUrl = url.pathname;
     const res = await AppApi.fetchWithAuth(safeUrl, {
       signal: activeFetchController.signal
     });
@@ -541,8 +539,12 @@ async function loadCurrentAttachment() {
       detectedType.value = 'pdf';
     }
 
+    const blob = await res.blob();
+    if (myReqId !== loadRequestId) return;
+    imageObjectUrl.value = URL.createObjectURL(blob);
+    if (contentType.includes('application/octet-stream')) detectedType.value = '';
     if (detectedType.value === 'pdf') {
-      const buffer = await res.arrayBuffer();
+      const buffer = await blob.arrayBuffer();
       if (myReqId !== loadRequestId) return;
 
       const pdfjs = await ensurePdfJs();
@@ -589,10 +591,7 @@ async function loadCurrentAttachment() {
         renderPdfPage(2, myReqId);
       }
     } else if (detectedType.value === 'image') {
-      const blob = await res.blob();
-      if (myReqId !== loadRequestId) return;
       baseWidth.value = computeBaseWidth();
-      imageObjectUrl.value = URL.createObjectURL(blob);
       loading.value = false;
     } else {
       loading.value = false;

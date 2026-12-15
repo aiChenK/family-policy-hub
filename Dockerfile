@@ -1,10 +1,10 @@
 # ==================== Stage 1: 前端静态资源编译 ====================
-FROM node:20-alpine AS frontend-builder
+FROM node:24-alpine AS frontend-builder
 
 WORKDIR /build
 # 优先拷贝包清单以充分利用 Docker 缓存层
 COPY frontend/package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY frontend/ ./
 RUN npm run build
@@ -28,8 +28,8 @@ RUN apk add --no-cache tzdata && \
     echo $TZ > /etc/timezone
 
 # 安装 Python 依赖
-COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY backend/requirements.txt backend/requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.txt -c requirements.lock
 
 # 复制后端代码与前端构建产物 (彻底剥离前端源码与 node_modules，大幅减小镜像体积)
 COPY backend/ ./backend/

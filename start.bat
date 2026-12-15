@@ -39,17 +39,18 @@ exit /b 1
 
 :FOUND
 echo 正在使用命令: %PY_CMD%
-echo 启动服务中，启动后请在浏览器访问 http://localhost:8088
+echo 请以启动日志中的访问地址为准
 echo 按 Ctrl+C 可停止服务
 echo -------------------------------------------------
 
-if not exist "frontend\dist" (
+if not exist "frontend\dist\index.html" (
     where npm >nul 2>&1
-    if %ERRORLEVEL% EQU 0 (
-        echo 📦 首次检测到未构建前端，正在自动编译前端资源...
-        call npm --prefix frontend install
-        call npm --prefix frontend run build
+    if errorlevel 1 (
+        echo 请先安装 Node.js 24 和 npm
+        exit /b 1
     )
+    call npm --prefix frontend ci || exit /b 1
+    call npm --prefix frontend run build || exit /b 1
 )
 
 %PY_CMD% backend\main.py

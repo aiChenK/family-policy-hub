@@ -11,6 +11,8 @@ venv
 env
 *.tmp
 *.bak
-data/backups/*
+data/
+.agent/
+frontend/dist/
 node_modules/
 frontend/node_modules/

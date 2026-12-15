@@ -130,6 +130,7 @@
         v-for="veh in filteredVehicles"
         :key="veh.id"
         :veh="veh"
+        :today="today"
         :phone-config="phoneConfig"
         @open-history="openHistoryModal"
         @renew="openRenewModal"
@@ -146,6 +147,7 @@
     <VehicleTable
       v-else-if="viewMode === 'table' && filteredVehicles.length > 0"
       :filtered-vehicles="filteredVehicles"
+      :today="today"
       @view-company="$emit('view-company', $event)"
       @renew="openRenewModal"
       @add-policy="openAddPolicyModal"
@@ -227,7 +229,6 @@ import {
   getLatestPolicy,
   getActivePolicy,
   needsRenewal,
-  cleanAttachmentList,
   buildDefaultPolicyForm,
   formatPolicyRecord,
   buildDefaultVehicleForm,
@@ -243,6 +244,8 @@ import VehicleHistoryModal from '../components/vehicle/VehicleHistoryModal.vue';
 import VehicleGuidePrompt from '../components/vehicle/VehicleGuidePrompt.vue';
 
 const props = defineProps({
+  today: String,
+  saveVehicles: { type: Function, required: true },
   vehicles: { type: Array, default: () => [] },
   members: { type: Array, default: () => [] },
   companies: { type: Array, default: () => [] },
@@ -251,7 +254,7 @@ const props = defineProps({
   aiSettings: { type: Object, default: () => ({}) }
 });
 
-const emit = defineEmits(['save-vehicles', 'open-companies', 'view-company', 'open-ai-settings']);
+const emit = defineEmits(['open-companies', 'view-company', 'open-ai-settings']);
 
 const searchQuery = ref('');
 const filterOwner = ref('');
@@ -283,20 +286,20 @@ const promptGuide = ref({ show: false, vehicle: null });
 // 统计计算：仅统计当前有效在保保单的年保费
 const totalVehiclePremium = computed(() => {
   return (props.vehicles || []).reduce((sum, v) => {
-    const active = getActivePolicy(v);
+    const active = getActivePolicy(v, props.today);
     return sum + (active ? Number(active.totalPremium || 0) : 0);
   }, 0);
 });
 
 const vehiclesWithInsuranceCount = computed(() => {
-  return (props.vehicles || []).filter(v => !!getActivePolicy(v)).length;
+  return (props.vehicles || []).filter(v => !!getActivePolicy(v, props.today)).length;
 });
 
 const vehiclesWithoutInsuranceCount = computed(() => {
   return (props.vehicles || []).filter(v => !getLatestPolicy(v)).length;
 });
 
-const expiringSoonCount = computed(() => props.vehicles.filter(needsRenewal).length);
+const expiringSoonCount = computed(() => props.vehicles.filter(v => needsRenewal(v, props.today)).length);
 
 const companyVehicles = computed(() => {
   return (props.vehicles || []).filter(v => v.isCompany || v.companyName);
@@ -320,6 +323,7 @@ const filteredVehicles = computed(() => {
   return filterVehicles(props.vehicles, {
     query: searchQuery.value,
     owner: filterOwner.value,
+    today: props.today,
     status: filterStatus.value
   });
 });
@@ -344,8 +348,8 @@ function openEditVehicleModal(veh) {
   }
 }
 
-function handleSaveVehicle() {
-  const list = [...props.vehicles];
+async function handleSaveVehicle() {
+  const list = deepClone(props.vehicles);
   const isNew = editModal.value.isNew;
   const target = editModal.value.data;
 
@@ -356,12 +360,12 @@ function handleSaveVehicle() {
   } else {
     const idx = list.findIndex(v => v.id === target.id);
     if (idx >= 0) {
-      target.insuranceRecords = list[idx].insuranceRecords || [];
+      target.insuranceRecords = getVehicleRecords(list[idx]);
       list[idx] = { ...list[idx], ...target };
     }
   }
 
-  emit('save-vehicles', list);
+  if (!await props.saveVehicles(list)) return;
   editModal.value.show = false;
 
   if (isNew) {
@@ -380,15 +384,9 @@ function handleProceedToPolicy() {
 async function confirmDeleteVehicle(id) {
   const targetVeh = props.vehicles.find(v => v.id === id);
   if (!targetVeh) return;
-  if (confirm(`确定要删除车辆【${targetVeh.plateNo}】的信息及所有关联车险档案吗？关联附件也将同步清理。`)) {
-    const records = getVehicleRecords(targetVeh);
-    for (const rec of records) {
-      await cleanAttachmentList(rec.attachments);
-    }
-    await cleanAttachmentList(targetVeh.attachments);
-
+  if (confirm(`确定要删除车辆【${targetVeh.plateNo}】的信息及所有关联车险档案吗？原件保留，稍后可在附件清理中核对。`)) {
     const list = props.vehicles.filter(v => v.id !== id);
-    emit('save-vehicles', list);
+    if (!await props.saveVehicles(list)) return;
     editModal.value.show = false;
   }
 }
@@ -439,9 +437,9 @@ function openEditPolicyModal(veh, rec) {
   };
 }
 
-function handleSavePolicy() {
+async function handleSavePolicy() {
   const { form, isNew } = policyModal.value;
-  const list = [...props.vehicles];
+  const list = deepClone(props.vehicles);
   const targetVeh = list.find(v => v.id === form.vehicleId);
   if (!targetVeh) return;
 
@@ -462,7 +460,7 @@ function handleSavePolicy() {
   records.sort((a, b) => (b.year || 0) - (a.year || 0));
   targetVeh.insuranceRecords = records;
 
-  emit('save-vehicles', list);
+  if (!await props.saveVehicles(list)) return;
   policyModal.value.show = false;
 }
 
@@ -470,17 +468,13 @@ async function confirmDeleteRecord(veh, recId) {
   const records = getVehicleRecords(veh);
   const targetRec = records.find(r => r.id === recId);
   if (!targetRec) return;
-  if (!confirm(`确定要删除 ${targetRec.year} 年度的车险保单记录吗？关联附件也将同步清理。`)) return;
+  if (!confirm(`确定要删除 ${targetRec.year} 年度的车险保单记录吗？原件保留，稍后可在附件清理中核对。`)) return;
 
-  if (targetRec.attachments) {
-    await cleanAttachmentList(targetRec.attachments);
-  }
-
-  const list = [...props.vehicles];
+  const list = deepClone(props.vehicles);
   const targetVeh = list.find(v => v.id === veh.id);
   if (targetVeh) {
     targetVeh.insuranceRecords = records.filter(r => r.id !== recId);
-    emit('save-vehicles', list);
+    if (!await props.saveVehicles(list)) return;
   }
 }
 </script>

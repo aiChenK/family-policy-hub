@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import path from 'path';
 import fs from 'fs';
@@ -19,9 +19,9 @@ const PDFJS_MIME_MAP = {
  * 确保中文电子保单 PDF 在离线与移动端均可完整渲染
  */
 function pdfjsAssetsPlugin() {
-  const pdfjsRoot = path.resolve(__dirname, 'node_modules/pdfjs-dist');
+  const pdfjsRoot = path.resolve(import.meta.dirname, 'node_modules/pdfjs-dist');
   let isBuild = false;
-  let resolvedOutDir = path.resolve(__dirname, 'dist');
+  let resolvedOutDir = path.resolve(import.meta.dirname, 'dist');
 
   return {
     name: 'pdfjs-assets',
@@ -58,18 +58,20 @@ function pdfjsAssetsPlugin() {
   };
 }
 
+const { PORT = '8088' } = loadEnv('development', path.resolve(import.meta.dirname, '..'), 'PORT');
+
 export default defineConfig({
   plugins: [vue(), pdfjsAssetsPlugin()],
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src')
+      '@': path.resolve(import.meta.dirname, './src')
     }
   },
   server: {
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8088',
+        target: `http://127.0.0.1:${PORT}`,
         changeOrigin: true
       }
     }
@@ -79,9 +81,9 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vue-vendor': ['vue'],
-          'chart-vendor': ['chart.js']
+        manualChunks(id) {
+          if (/node_modules\/(@vue|vue)\//.test(id)) return 'vue-vendor';
+          if (id.includes('/node_modules/chart.js/')) return 'chart-vendor';
         }
       }
     }

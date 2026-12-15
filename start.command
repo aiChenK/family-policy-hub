@@ -14,9 +14,10 @@ if ! command -v python3 &> /dev/null; then
 fi
 
 # 检测前端构建产物是否存在，若不存在则尝试自动构建
-if [ ! -d "frontend/dist" ] && command -v npm &> /dev/null; then
+if [ ! -f "frontend/dist/index.html" ]; then
+    command -v npm >/dev/null || { echo '请先安装 Node.js 24 和 npm'; exit 1; }
     echo "📦 首次检测到未构建前端，正在自动编译前端资源..."
-    npm --prefix frontend install && npm --prefix frontend run build
+    npm --prefix frontend ci && npm --prefix frontend run build || exit 1
 fi
 
 # 启动服务

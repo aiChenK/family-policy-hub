@@ -74,8 +74,10 @@ export function getCompanyPhone(company, config = null) {
 /**
  * 获取今天 YYYY-MM-DD 字符串
  */
-export function getTodayStr() {
-  return new Date().toISOString().slice(0, 10);
+export function getTodayStr(date = new Date()) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 /**

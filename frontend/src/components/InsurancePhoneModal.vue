@@ -279,6 +279,7 @@ import { ref, watch, computed } from 'vue';
 import { DEFAULT_PHONE_CONFIG, deepClone } from '../utils/helpers.js';
 
 const props = defineProps({
+  savePhones: { type: Function, required: true },
   show: { type: Boolean, default: false },
   phoneConfig: {
     type: Object,
@@ -286,7 +287,7 @@ const props = defineProps({
   }
 });
 
-const emit = defineEmits(['update:show', 'save', 'toast']);
+const emit = defineEmits(['update:show', 'toast']);
 
 // 本地编辑态副本
 const editConfig = ref(deepClone(DEFAULT_PHONE_CONFIG));
@@ -442,7 +443,7 @@ async function saveAll() {
     } else {
       payload.defaultPhone = String(payload.defaultPhone).trim();
     }
-    emit('save', payload);
+    if (!await props.savePhones(payload)) return;
     emit('update:show', false);
   } finally {
     saving.value = false;

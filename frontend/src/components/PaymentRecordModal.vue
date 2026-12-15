@@ -1,5 +1,5 @@
 <template>
-  <div v-if="isOpen" class="fixed inset-0 !m-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+  <div class="fixed inset-0 !m-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
     <div
       class="bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[94dvh] sm:max-h-[90dvh]"
     >
@@ -14,15 +14,15 @@
           </div>
           <div>
             <h3 class="text-base font-semibold text-slate-900">
-              {{ isAddMode ? '登记新一期续保 / 补录缴费' : '修改台账记录' }}
+              {{ isAddMode ? '补录缴费' : '修改台账记录' }}
             </h3>
             <p class="text-sm text-slate-600 break-words line-clamp-2">
-              {{ isAddMode ? '支持提前录入下一年保费，或补录历史实际扣款流水' : `${formData.memberName || ''} · ${formData.policyName || ''} (${formData.year}年)` }}
+              {{ isAddMode ? '按应缴年月选择期次，另填实际扣款日期' : `${record.member} · ${record.name} (${record.dueDate})` }}
             </p>
           </div>
         </div>
         <button
-          aria-label="关闭缴费编辑" @click="closeModal"
+          aria-label="关闭缴费编辑" :disabled="saving" @click="$emit('close')"
           class="size-11 shrink-0 text-slate-600 hover:text-slate-800 rounded-lg transition cursor-pointer"
         >
           <i class="fa-solid fa-xmark text-base"></i>
@@ -32,45 +32,56 @@
       <!-- 核心表单区域 -->
       <form @submit.prevent="handleSubmit" class="p-4 sm:p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1 text-sm">
         <!-- 登记模式：选择关联保单与年份 -->
-        <template v-if="isAddMode">
-          <div>
-            <label class="block font-medium text-slate-700 mb-1.5">
-              关联保单 <span class="text-rose-500">*</span>
-            </label>
-            <select
-              v-model="selectedPolicyId"
-              @change="handlePolicySelect"
-              required
-              class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:bg-white focus:border-sky-500 transition"
+        <div v-if="isAddMode">
+          <label class="block font-medium text-slate-700 mb-1.5">
+            关联保单 <span class="text-rose-500">*</span>
+          </label>
+          <select
+            v-model="selectedPolicyId"
+            :disabled="!!policy"
+            required
+            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:bg-white focus:border-sky-500 transition"
+          >
+            <option value="" disabled>请选择要补录的保单...</option>
+            <option
+              v-for="p in policies"
+              :key="p.id"
+              :value="p.id"
             >
-              <option value="" disabled>请选择要续费/补录的保单...</option>
-              <option
-                v-for="p in activePoliciesList"
-                :key="p.id"
-                :value="p.id"
-              >
-                {{ p.member }} - {{ p.name }} ({{ p.company || '未知机构' }} · 参考 ¥{{ p.premium }})
-              </option>
-            </select>
-          </div>
+              {{ p.member }} - {{ p.name }} ({{ p.company || '未知机构' }} · {{ premiumLabel(p) }} ¥{{ p.premium }})
+            </option>
+          </select>
+        </div>
 
-          <div>
+        <div v-if="isAddMode || canMove" class="flex gap-3">
+          <div class="min-w-0 flex-1">
             <label class="block font-medium text-slate-700 mb-1.5">
-              续费/缴费年份 <span class="text-rose-500">*</span>
+              应缴年份 <span class="text-rose-500">*</span>
             </label>
             <input
               v-model.number="formData.year"
               type="number"
-              min="2010"
-              max="2040"
+              min="1900"
+              max="2200"
               required
               placeholder="如 2027"
               class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:bg-white focus:border-sky-500 transition"
             />
           </div>
-        </template>
-
-        <p v-else-if="record.isScheduledPayment" class="text-sm text-slate-600">
+          <label v-if="months.length" class="flex-1 font-medium text-slate-700">
+            应缴月份
+            <select v-model="formData.month" required class="mt-1.5 w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+              <option v-for="m in months" :key="m" :value="m">{{ m }} 月</option>
+            </select>
+          </label>
+        </div>
+        <p v-if="record?.isAnnualRecord" class="text-xs text-amber-800">本笔覆盖整个保险年度，按全年金额编辑。</p>
+        <p v-if="annualRecord" class="text-sm text-amber-800">所选月份已包含在 {{ annualRecord.dueDate }} 的整年记录中。请在台账中处理该笔记录。</p>
+        <div v-else-if="needsRenewal" class="rounded-xl p-3 bg-amber-50 text-amber-900">
+          所选期次超出当前保险期，请先登记 {{ renewal.dueDate }} 的续保。
+          <button v-if="isAddMode" type="button" :disabled="saving" @click="$emit('renew', renewal)" class="font-semibold underline min-h-11 px-2">登记续保</button>
+        </div>
+        <p v-if="record?.isScheduledPayment" class="text-sm text-slate-600">
           本期由系统按期记账。请核对金额和日期后再确认。
         </p>
 
@@ -82,7 +93,7 @@
           <div class="relative">
             <span class="absolute left-3 top-1/2 -translate-y-1/2 font-mono font-bold text-slate-500 text-sm">¥</span>
             <input
-              v-model.number="formData.paidAmount"
+              v-model.number="formData.paidAmount" @input="amountEdited = true"
               type="number"
               step="0.01"
               min="0"
@@ -103,7 +114,7 @@
               实际扣款 / 缴费日期
             </label>
             <input
-              v-model="formData.paidDate"
+              v-model="formData.paidDate" @input="dateEdited = true"
               type="date"
               class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono focus:bg-white focus:border-sky-500 transition"
             />
@@ -137,20 +148,15 @@
           />
         </div>
 
-        <!-- 断缴删除操作专区 (仅编辑模式展示) -->
         <div v-if="!isAddMode" class="pt-2 border-t border-slate-100">
-          <div class="p-3 bg-rose-50/60 rounded-xl border border-rose-100 flex items-center justify-between">
-            <div>
-              <span class="text-xs font-bold text-rose-800 block">中途断缴 / 未参保处理</span>
-              <span class="text-xs text-rose-600 block">若该年度中途停保未参保，可从台账中彻底剔除，不计入家庭保费支出。</span>
-            </div>
+          <div class="p-3 bg-slate-50 rounded-xl border border-slate-100 flex gap-2 items-center justify-between">
+            <span class="text-xs leading-relaxed text-slate-600">忽略后，本期不计入支出和缴费提醒。可在台账的“更多”中恢复。</span>
             <button
               type="button"
-              @click="handleSkipRecord"
-              class="px-2.5 py-1.5 bg-white hover:bg-rose-100/80 active:bg-rose-200 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold transition shrink-0 cursor-pointer"
+              :disabled="saving" @click="$emit('skip', record)"
+              class="px-2.5 min-h-11 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold transition shrink-0 cursor-pointer"
             >
-              <i class="fa-solid fa-trash-can mr-1 text-xs"></i>
-              <span>断缴剔除</span>
+              忽略本期
             </button>
           </div>
         </div>
@@ -159,17 +165,17 @@
         <div class="[&>button]:min-h-11 pt-4 flex items-center justify-end space-x-2 border-t border-slate-100">
           <button
             type="button"
-            @click="closeModal"
+            :disabled="saving" @click="$emit('close')"
             class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-medium transition cursor-pointer"
           >
             取消
           </button>
           <button
-            type="submit"
+            type="submit" :disabled="saving || formData.paid === null || !!annualRecord || needsRenewal"
             class="px-5 py-2 bg-sky-700 hover:bg-sky-800 active:bg-sky-900 text-white rounded-xl font-semibold shadow-sm transition flex items-center space-x-1.5 cursor-pointer"
           >
             <i class="fa-solid fa-check text-xs"></i>
-            <span>{{ isAddMode ? '保存并记入台账' : '保存修改' }}</span>
+            <span>{{ saving ? '正在保存…' : isAddMode ? '保存并记入台账' : '保存修改' }}</span>
           </button>
         </div>
       </form>
@@ -180,122 +186,98 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue';
 import { getTodayStr } from '../utils/helpers.js';
+import {
+  annualPremium, installmentDate, installmentPremium, insuranceYear, paymentCutoff, paymentMonthDay,
+  periodsPerYear, policyPaymentKey, premiumLabel, policyAtYear
+} from '../utils/payment-schedule.js';
 
 const props = defineProps({
-  isOpen: { type: Boolean, default: false },
+  record: Object,
+  policy: Object,
   confirmPayment: Boolean,
-  record: { type: Object, default: null }, // 传入待编辑的台账项（null 则为新增模式）
-  policies: { type: Array, default: () => [] }
+  saving: Boolean,
+  policies: { type: Array, required: true },
+  schedule: { type: Array, required: true }
 });
-
-const emit = defineEmits(['close', 'save', 'skip']);
-
-const isAddMode = computed(() => !props.record);
-const selectedPolicyId = ref('');
-
-// 过滤出在保中的商业险供登记选择
-const activePoliciesList = computed(() => {
-  return (props.policies || []).filter(p => p.status !== 'stopped');
-});
-
+const emit = defineEmits(['close', 'save', 'skip', 'renew']);
+const record = props.record;
+const isAddMode = !record;
+const selectedPolicyId = ref(props.policy?.id ?? record?.policyId ?? '');
+const selectedPolicy = computed(() => props.policies.find(p => p.id === selectedPolicyId.value));
+const canMove = record && !record.isArchive && !record.isVehicle && !record.isAnnualRecord;
+const dateEdited = ref(props.confirmPayment || (record?.paidDate && record.paidDate !== record.dueDate));
+const amountEdited = ref(false);
 const formData = reactive({
-  key: '',
-  policyId: '',
-  year: new Date().getFullYear(),
-  policyName: '',
-  memberName: '',
-  standardPremium: 0,
-  paidAmount: 0,
-  paidDate: '',
-  paid: true,
-  note: ''
+  year: record?.year ?? new Date().getFullYear() + 1,
+  month: record?.month || 0,
+  paidAmount: record?.paidAmount ?? 0,
+  paidDate: props.confirmPayment ? getTodayStr() : record?.paidDate || record?.dueDate || '',
+  paid: record?.status === 'upcoming' ? (props.confirmPayment ? true : null) : record?.isPaid ?? true,
+  note: record?.note ?? ''
 });
 
-watch(
-  () => props.record,
-  (newVal) => {
-    if (newVal) {
-      formData.key = newVal.key;
-      formData.policyId = newVal.policyId;
-      formData.year = newVal.year;
-      formData.policyName = newVal.name;
-      formData.memberName = newVal.member;
-      formData.standardPremium = newVal.standardPremium !== undefined ? newVal.standardPremium : newVal.premium;
-      formData.paidAmount = newVal.paidAmount !== undefined ? newVal.paidAmount : newVal.premium;
-      formData.paidDate = props.confirmPayment ? getTodayStr() : newVal.paidDate || newVal.dueDate || '';
-      formData.paid = newVal.status === 'upcoming' ? (props.confirmPayment ? true : null) : newVal.isPaid;
-      formData.note = newVal.note || '';
-    } else {
-      // 新增模式重置
-      selectedPolicyId.value = '';
-      const nextYear = new Date().getFullYear() + 1;
-      formData.key = '';
-      formData.policyId = '';
-      formData.year = nextYear;
-      formData.policyName = '';
-      formData.memberName = '';
-      formData.standardPremium = 0;
-      formData.paidAmount = 0;
-      formData.paidDate = `${nextYear}-01-01`;
-      formData.paid = true;
-      formData.note = '';
-    }
-  },
-  { immediate: true }
-);
+const months = computed(() => {
+  const p = selectedPolicy.value && policyAtYear(selectedPolicy.value, insuranceYear(selectedPolicy.value, formData.year, formData.month));
+  if (!p || periodsPerYear(p) === 1) return [];
+  const step = 12 / periodsPerYear(p);
+  const [anchor] = paymentMonthDay(p);
+  return Array.from({ length: periodsPerYear(p) }, (_, i) => (anchor - 1) % step + 1 + i * step);
+});
+const renewal = computed(() => props.schedule.find(item =>
+  item.policyId === selectedPolicyId.value && item.status === 'renewal'
+));
+const changingPeriod = computed(() => isAddMode || (canMove && (record.year !== formData.year || record.month !== formData.month)));
+const targetYear = computed(() => insuranceYear(selectedPolicy.value, formData.year, formData.month));
+const needsRenewal = computed(() => changingPeriod.value && !!renewal.value && targetYear.value >= renewal.value.year);
+const annualRecord = computed(() => changingPeriod.value && months.value.length && props.schedule.find(item =>
+  item.policyId === selectedPolicyId.value && item.year === targetYear.value && item.isAnnualRecord
+));
 
-const handlePolicySelect = () => {
-  const p = activePoliciesList.value.find(item => item.id === selectedPolicyId.value);
-  if (p) {
-    formData.policyId = p.id;
-    formData.policyName = p.name;
-    formData.memberName = p.member;
-    formData.standardPremium = Number(p.premium) || 0;
-    formData.paidAmount = Number(p.premium) || 0;
-    const mDay = p.paymentMonthDay || (p.startDate ? p.startDate.slice(5) : '01-01');
-    formData.paidDate = `${formData.year}-${mDay}`;
+watch(selectedPolicy, policy => {
+  if (!isAddMode || !policy) return;
+  const next = renewal.value && props.schedule.findLast(item => item.policyId === policy.id && item.status === 'upcoming');
+  formData.year = next?.year ?? renewal.value?.year ?? new Date().getFullYear() + 1;
+  formData.month = next?.month || (months.value.length ? paymentMonthDay(policy)[0] : 0);
+  dateEdited.value = false;
+  amountEdited.value = false;
+  updateDefaults();
+}, { immediate: true });
+
+watch(() => [formData.year, formData.month], updateDefaults);
+
+function updateDefaults() {
+  const policy = selectedPolicy.value;
+  if (!policy || formData.year < 1900 || formData.year > 2200) return;
+  const month = formData.month;
+  if (!dateEdited.value) formData.paidDate = installmentDate(policy, formData.year, month);
+  if (isAddMode && !amountEdited.value) {
+    const terms = policyAtYear(policy, insuranceYear(policy, formData.year, month));
+    formData.paidAmount = month ? installmentPremium(terms, month) : annualPremium(terms);
   }
-};
+}
 
-const closeModal = () => {
-  emit('close');
-};
-
-const handleSubmit = () => {
-  if (isAddMode.value) {
-    if (!formData.policyId) {
-      alert('请选择关联保单');
+function handleSubmit() {
+  if (formData.paid === null || annualRecord.value || needsRenewal.value) return;
+  const policyId = selectedPolicyId.value;
+  let key = record?.key;
+  if (isAddMode || canMove) {
+    const month = formData.month;
+    if (months.value.length ? !months.value.includes(month) : month) {
+      alert('目标年度的缴费频次不同，请重新选择对应期次');
       return;
     }
-    if (!formData.year) {
-      alert('请输入有效年份');
+    const cutoff = paymentCutoff(selectedPolicy.value);
+    if (cutoff && installmentDate(selectedPolicy.value, formData.year, month) > cutoff) {
+      alert('该保单已停缴，请核对缴费期次或保单停缴年份。');
       return;
     }
+    key = policyPaymentKey(policyId, formData.year, month);
   }
-
-  const targetYear = Number(formData.year);
-  const standardKey = formData.policyId && !props.record?.isVehicle ? `p_${formData.policyId}_${targetYear}` : formData.key;
-  const originalKey = formData.key;
-
   emit('save', {
-    key: standardKey,
-    isVehicle: props.record?.isVehicle,
-    oldKey: (!isAddMode.value && originalKey && originalKey !== standardKey) ? originalKey : undefined,
-    policyId: formData.policyId,
-    year: targetYear,
-    paid: formData.paid,
-    paidAmount: Number(formData.paidAmount) || 0,
-    paidDate: formData.paidDate,
-    note: formData.note
+    key,
+    oldKey: record?.oldKey || (record && record.key !== key ? record.key : undefined),
+    policyId, year: formData.year, paid: formData.paid,
+    paidAmount: formData.paidAmount, paidDate: formData.paidDate, note: formData.note
   });
-  closeModal();
-};
-
-const handleSkipRecord = () => {
-  if (!confirm(`确认将《${formData.policyName}》(${formData.year}年) 标记为断缴并从台账中剔除吗？\n\n剔除后该年份将不再计入家庭支出统计，亦不会预警扣费异常。`)) {
-    return;
-  }
-  emit('skip', props.record);
-  closeModal();
-};
+}
 </script>
